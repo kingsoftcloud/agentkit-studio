@@ -170,9 +170,10 @@ export function createCloudReleaseViews({ ui, hostRemote, window = globalThis.wi
         h('tr', { key: row.name }, h('td', null, row.name), h('td', null, statusBadge(row.Status, instanceLabels)),
           hasVersion && h('td', null, text(row.Version) || '— —'), h('td', null, operationalDate(row.CreatedAt)),
           h('td', null, Button({ className: 'ak-agent-text-action', size: 'sm', variant: 'ghost', onClick: () => setInstance(row.name) }, '日志'))))
-        : h('tr', null, h('td', { colSpan: hasVersion ? 5 : 4, className: 'ak-agent-table-empty' }, statusFilter === 'all'
-          ? '暂无实例记录' : '没有匹配的实例', statusFilter !== 'all' &&
-          Button({ className: 'ak-agent-text-action', variant: 'ghost', size: 'sm', onClick: () => setStatusFilter('all') }, '清空筛选')))),
+        : h('tr', null, h('td', { colSpan: hasVersion ? 5 : 4, className: 'ak-agent-table-empty' },
+          h('div', { className: 'ak-instance-empty' }, statusFilter === 'all' ? '暂无实例记录' : '没有匹配的实例',
+            statusFilter !== 'all' && Button({ className: 'ak-agent-text-action', variant: 'ghost', size: 'sm',
+              onClick: () => setStatusFilter('all') }, '清空筛选'))))),
       instance && h(ResourceDialog, { title: '实例日志', manageFocus: true, wide: true, onClose: () => setInstance(null) },
         h(PodLogs, { agentId, initialInstance: instance, onClose: () => setInstance(null) })));
   }

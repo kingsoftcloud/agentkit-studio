@@ -717,6 +717,49 @@ test('local and frozen cloud definitions resolve MCP names in binding order acro
   assert.equal(bindings[1].name, undefined);
 });
 
+test('local and published skill names follow their own bindings, including paginated catalog entries (#24269)', async () => {
+  const id = 'skill-catalog-0123456789abcdef01234567';
+  const skills = [{ resourceId: id }, 'skill-other'];
+  const agent = { ...local, spec: { ...local.spec, bindings: { skills } } };
+  const published = { ...frozen, spec: { ...frozen.spec, bindings: { skills: ['skill-other', { id }] } } };
+  const ui = harness(agent, async () => ({ localAgent: agent, deployments: [targetA], selectedDeploymentId: targetA.id,
+    cloudAgent: cloud(targetA), frozenAgent: published, cloudStatus: 'available' }), {}, {
+    resources: async query => query.kind !== 'skill' ? { items: [] } : query.cursor
+      ? { items: [{ resourceId: id, name: 'check-contract', displayName: '合同审核' }] }
+      : { items: [{ resourceId: 'skill-other', name: '报告生成' }], nextCursor: 'more' },
+  });
+  for (const view of ['local', 'cloud']) {
+    if (view === 'cloud') ui.changeView(view);
+    await ui.settle();
+    await new Promise(resolve => setImmediate(resolve));
+    await ui.settle();
+    assert.ok(ui.text(view === 'local' ? '合同审核、报告生成' : '报告生成、合同审核'));
+    assert.equal(ui.nodes().some(node => node.children.some(child => typeof child === 'string' && child.includes(id))), false);
+  }
+  assert.deepEqual(skills, [{ resourceId: id }, 'skill-other']);
+});
+
+test('unavailable skill catalogs preserve saved names without exposing IDs or stale responses (#24269)', async () => {
+  let resolveDraft;
+  const agent = { ...local, spec: { ...local.spec, bindings: { skills: ['draft-only'] } } };
+  const live = { ...cloud(targetA), spec: { bindings: { skills: [{ resourceId: 'known', name: '已存技能' }, { id: 'gone', name: 'gone' }] } } };
+  const ui = harness(agent, async () => ({ localAgent: agent, cloudAgent: live, cloudStatus: 'available', deployments: [] }), {}, {
+    resources: async query => {
+      if (query.kind !== 'skill') return { items: [] };
+      if (!resolveDraft) return new Promise(resolve => { resolveDraft = resolve; });
+      throw Error('private-error');
+    },
+  });
+  await ui.settle();
+  assert.ok(ui.text('正在加载技能名称…'));
+  ui.changeView('cloud');
+  await ui.settle();
+  resolveDraft({ items: [{ resourceId: 'gone', name: '过期名称' }] });
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.settle();
+  assert.ok(ui.text('已存技能、技能名称暂不可用'));
+});
+
 test('MCP lookup never displays stale results, raw IDs or errors on the live cloud overview (#24084)', async () => {
   let resolveDraft;
   const agent = { ...local, spec: { ...local.spec, bindings: { mcpServers: ['draft-only'] } } };
