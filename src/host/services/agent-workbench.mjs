@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { cloudDeclarationDraftId, importedCloudAgentId } from '../../agent-draft-recovery.mjs';
-import { agentPublicationStatus, isDeploymentTarget as active, localPublicationStatus, receiptPlatformVersionId, servingVersionChanged } from '../../agent-workbench-status.mjs';
+import { agentPublicationStatus, canChatWithExternalVersion, isDeploymentTarget as active, localPublicationStatus, receiptPlatformVersionId, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { credentialScopes } from '../../deployment-store.mjs';
 import { cloudAgentGone } from '../../deployment-versions.mjs';
 import { isManagedRuntimeType } from '../../runtime-contract.mjs';
@@ -322,7 +322,9 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
             }
           }
           frozenAgent = null;
-          warnings.push({ code: 'CLOUD_VERSION_CHANGED', message: '云端运行版本已变化，当前展示云端定义。请核对版本后再发布或发起对话。' });
+          warnings.push({ code: 'CLOUD_VERSION_CHANGED', message: canChatWithExternalVersion(selected, cloudAgent)
+            ? '云端运行版本已变化，对话将使用当前云端版本。重新发布前请核对云端定义。'
+            : '云端运行版本已变化，当前展示云端定义。请核对版本后再发布或发起对话。' });
         }
       }
       cloudStatus = cloudAgent ? 'available' : 'unknown';

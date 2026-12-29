@@ -84,6 +84,31 @@ test('restored cloud sessions verify the authenticated chat capability and curre
   await assert.rejects(readiness.forSession(session.id, signal), { code: 'CLOUD_CHAT_IDENTITY_UNVERIFIED' });
 });
 
+test('a Web version uses signed chat only for its own current preset and scope (#24406)', async () => {
+  const agentId = 'ar-external', versionId = 'platform-web-v2';
+  const presetId = dshPresetId(agentId, 1, versionId);
+  const config = { local: false, agentId, source: 'agentengine-managed-runtime', cloudVersionId: versionId, runtime: 'dsh-native' };
+  const route = { id: 'studio-runtime', name: '@kingsoftcloud/agentkit-studio/dsh-runtime-plugin', config };
+  let linked = { metadata: { id: agentId, revision: 1 }, source: config.source, managedRuntime: true,
+    spec: { runtime: { type: config.runtime } }, deployment: { versionId, available: true } };
+  const calls = [];
+  const readiness = createCloudChatReadiness({
+    registry: () => ({ resolve: async id => ({ id }), pluginsFor: async () => [route] }), compatible() {},
+    deploymentAgents: async () => ({ get: async () => linked, connect: () => assert.fail('no frozen connection') }),
+    serverClient: async () => ({ action: async (name, payload) => {
+      calls.push([name, payload.AgentId]);
+      return { data: { Agent: { AgentId: agentId }, AuthorizationScopeKey: 'scope', Stream: true, ApiFormats: ['responses'], Modules: ['Chat'] } };
+    } }),
+  });
+  const check = () => readiness.check({ agentId, presetId });
+  assert.deepEqual(await check(), { agentId, presetId });
+  linked.deployment.versionId = 'platform-web-v3';
+  await assert.rejects(check(), { code: 'CLOUD_CHAT_ROUTE_UNAVAILABLE' });
+  linked = null;
+  await assert.rejects(check(), { code: 'CLOUD_CHAT_ROUTE_UNAVAILABLE' });
+  assert.deepEqual(calls, [['GetAgentUiBootstrap', agentId]]);
+});
+
 test('opening a cold Studio cloud session restores its saved preset before checking readiness', async () => {
   const agentId = 'ar-20261204192044-12345678', versionId = 'upd_current';
   const presetId = dshPresetId(agentId, 3, versionId);

@@ -108,6 +108,18 @@ test('the workbench identifies the failed platform target without disclosing the
   assert.equal((await read()).deployment.failedVersionId, undefined);
 });
 
+test('a new Web version shows the live definition and explains the cloud chat target (#24406)', async () => {
+  const managed = receipt(1, { name: cloud.metadata.name, runtime: 'dsh-native', deploymentType: 'ManagedRuntime', platformVersionId: 'studio-v1' });
+  const { remote } = setup({ receipts: async () => [managed], getAgent: async () => ({
+    ...cloud, deployment: { ...cloud.deployment, observedVersionId: 'web-v2' },
+  }) });
+  const detail = await remote.agentWorkbench({ agentId: localId });
+  assert.equal(detail.frozenAgent, null);
+  assert.equal(detail.cloudAgent.deployment.observedVersionId, 'web-v2');
+  assert.equal(detail.cloudAgent.spec.instructions.system, 'Cloud prompt');
+  assert.match(detail.warnings.at(-1).message, /对话将使用当前云端版本/);
+});
+
 test('a known cloud rollback restores the frozen build only after deployment verification', async () => {
   let current = receipt(1, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionId: 'second',
     buildId: 'build-2', revision: 2, versions: [{ id: 'initial', platformVersionId: 'v1' }, { id: 'second', platformVersionId: 'v2' }] });

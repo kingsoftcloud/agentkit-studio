@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { submitAgentBuild } from './build-operation.mjs';
-import { isDeploymentTarget } from './agent-workbench-status.mjs';
+import { isDeploymentTarget, requiresRestoreTarget } from './agent-workbench-status.mjs';
 import { rolloutIdForRequest } from './deployment-rollouts.mjs';
 import { importedDeclaration, inspectImportedTarget } from './deployment-adoption.mjs';
 import { deploymentIdForRequest } from './deployment-store.mjs';
@@ -93,7 +93,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     } else {
       const previous = (await store.list()).filter(row => row.plan.agentId === agentId);
       const related = previous.filter(row => scopes.includes(row.plan.credentialScope));
-      if (previous.some(isDeploymentTarget) || local.metadata.restoreSource?.cloudAgentId) {
+      if (previous.some(isDeploymentTarget) || requiresRestoreTarget(local.metadata.restoreSource, related)) {
         throw portableError('PUBLICATION_TARGET_REQUIRED', '此草稿已有部署或云端来源，请在原账号和区域核对更新目标。');
       }
       await client.checkDeploymentPermission('create', null, { signal });

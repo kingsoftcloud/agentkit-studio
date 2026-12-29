@@ -155,6 +155,30 @@ test('the local publication tab offers a single publish action that opens draft 
   assert.equal(review.props.revision, local.metadata.revision);
 });
 
+test('a recovered Studio draft can publish anew only after its own deployment is deleted (#24405)', async () => {
+  const source = { deploymentId: targetB.id, cloudAgentId: targetB.cloudAgentId, cloudVersionId: 'v1', buildId: targetB.buildId };
+  const draft = { ...local, metadata: { ...local.metadata, restoreSource: source } };
+  const retired = { ...targetB, state: 'DELETED' };
+  const backend = { preparePublication() {}, publishAgent() {}, agentPublications() {} };
+  for (const [receipt, status] of [[retired, 'not-linked'], [null, 'not-linked'], [{ ...retired, cloudAgentId: targetA.cloudAgentId }, 'not-linked'],
+    [{ ...retired, id: targetA.id }, 'not-linked'], [retired, 'unknown']]) {
+    const ui = harness(draft, async () => ({ localAgent: draft, deployments: receipt ? [receipt] : [], cloudStatus: status }), {}, backend);
+    await ui.settle();
+    ui.button('发布至云端').props.onClick();
+    await ui.settle();
+    const review = ui.nodes().find(node => node.type?.name === 'PublishConfirm');
+    if (receipt === retired && status === 'not-linked') {
+      assert.ok(review);
+      assert.equal(review.props.initialTarget, null);
+      assert.equal(review.props.sourceCloudAgentId, undefined);
+      assert.deepEqual(review.props.targets, []);
+    } else {
+      assert.equal(review, undefined);
+      assert.ok(ui.text('当前无法确认原部署目标，请核对账号、区域和部署记录后再发布。'));
+    }
+  }
+});
+
 test('workbench binds publication of a restored draft to its verified remote ID without a local receipt', async () => {
   const cloudAgent = { ...cloud(targetA), managedRuntime: true };
   const restoreSource = { kind: 'cloud-declaration', cloudAgentId: targetA.cloudAgentId, cloudVersionId: 'v-observed' };
@@ -295,6 +319,38 @@ test('a missing local draft keeps its recovery view accessible without offering 
   await ui.settle();
   assert.equal(nav().props.value, 'local');
   assert.ok(ui.button('从云端恢复'));
+});
+
+test('a verified Web update allows cloud chat without claiming the local build is live (#24406)', async () => {
+  const target = { ...targetB, name: cloud(targetB).metadata.name, runtime: 'codex', deploymentType: 'ManagedRuntime', platformVersionId: 'v1',
+    versions: [{ id: 'initial', platformVersionId: 'v1' }] };
+  const remote = { ...cloud(target), managedRuntime: true, source: 'agentengine-managed-runtime',
+    deployment: { observedVersionId: 'web-v2', state: 'RUNNING', available: true } };
+  const show = async (agent, selected = target) => {
+    const ui = harness(local, async () => ({ localAgent: local, cloudAgent: agent, frozenAgent: frozen,
+      deployments: [selected], selectedDeploymentId: selected.id, cloudStatus: 'available' }));
+    await ui.settle();
+    ui.changeView('cloud');
+    await ui.settle();
+    return ui;
+  };
+  const ui = await show(remote);
+  assert.ok(ui.text('本地有未发布变更'));
+  assert.ok(ui.text('当前云端定义 · 只读'));
+  const chat = ui.button('对话 · 云端 Agent');
+  assert.equal(chat.props.disabled, false);
+  await chat.props.onClick();
+  assert.deepEqual(ui.calls.bound, [target.cloudAgentId]);
+  for (const agent of [{ ...remote, managedRuntime: false },
+    { ...remote, metadata: { ...remote.metadata, id: targetA.cloudAgentId } },
+    { ...remote, metadata: { ...remote.metadata, status: 'UPDATING' } },
+    { ...remote, deployment: { ...remote.deployment, available: false } }]) {
+    assert.equal((await show(agent)).button('对话 · 云端 Agent').props.disabled, true);
+  }
+  const known = { ...target, versions: [...target.versions, { id: 'prior', platformVersionId: 'web-v2' }] };
+  assert.equal((await show(remote, known)).button('对话 · 云端 Agent').props.disabled, true);
+  const pending = { ...target, rollout: { status: 'UNKNOWN' } };
+  assert.equal((await show(remote, pending)).button('对话 · 云端 Agent').props.disabled, true);
 });
 
 test('a READY deployment watches platform updates and stops showing stale build details after rollback', async t => {

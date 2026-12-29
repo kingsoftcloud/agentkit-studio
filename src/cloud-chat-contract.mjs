@@ -2,6 +2,8 @@ export const TURN_EXECUTION_EVENT = 'agentkit/turn-execution';
 export const CLOUD_PROVIDER = 'agentkit-studio-cloud';
 export const MANAGED_KSXC_MODEL = 'agentengine-ksxc-default';
 export const MANAGED_CLOUD_MODEL = 'agentengine-runtime-default';
+// Keep a Web version distinct from Studio's local deployment version IDs.
+export const PLATFORM_VERSION_PREFIX = 'platform-';
 // Only the frozen deployment owns model choices. API-managed Agents route
 // through the matching runtime default even if another deployment lists more.
 export function cloudAgentModels(agent) {

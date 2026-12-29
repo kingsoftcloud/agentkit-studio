@@ -737,7 +737,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     getAgent: async agentId => {
       if (managedRuntime && agentId === managedRuntime.agent.metadata.id) return structuredClone(managedRuntime.agent);
       try {
-        return await (await deployments()).agents.get(agentId);
+        return await (await deployments()).agents.get(agentId, { conversation: true });
       } catch (error) {
         // Studio deployment receipts are the preferred provenance. A
         // read-only Server lookup is the explicit fallback for Agents created
