@@ -18,3 +18,23 @@ test('only a human follow-up admitted to this running step gets an acknowledgeme
   assert.equal(render({ 'next-turn': [user], 'next-step': [{ source: { kind: 'schedule' } }] }), '');
   assert.equal(render({ 'next-step': [] }), '');
 });
+
+test('a running tool suppresses the slow-step notice on the current DSH chat snapshot', () => {
+  // Render after the wait timer has elapsed.
+  const Status = createTurnWaitStatus({ ...React, useState: () => [true] });
+  const step = { status: 'open', start: { seq: 12 }, data: new Map() };
+  const turn = { turn: 3, status: 'open', steps: [step] };
+  const timeline = { turns: new Map([[3, turn]]), turnOrder: [3] };
+  const render = calls => renderToStaticMarkup(React.createElement(Status, {
+    useSession: select => select({ running: true, openState: 'open' }),
+    useProjection: () => false,
+    useChat: select => select({ timeline, nodes: {
+      turnDataSource: (id, kind) => ({ getSnapshot: () => id === 3 && kind === 'tool-call' ? calls : [] }),
+    } }),
+  }));
+  assert.match(render([]), /已等待/);
+  assert.equal(render([{ root: { phase: 'start' } }]), '');
+  assert.match(render([{ root: { kind: 'tool-result' } }]), /已等待/);
+  step.data.set('assistant-step', { status: 'running', blocks: [{ kind: 'text' }] });
+  assert.equal(render([]), '');
+});
