@@ -35,7 +35,7 @@ function loadHostModel(model, env) {
     credentialName: 'AGENTKIT_MODEL_API_KEY', enabled: true, default: true, codexApi };
 }
 
-export async function loadManagedRuntimeDefinition({ manifest, env = process.env }) {
+export async function loadManagedRuntimeDefinition({ manifest, env = process.env, localSkillIds = [] }) {
   const loaded = await loadManagedRuntimeManifest(manifest, { env });
   const agentId = env.AGENTENGINE_AGENT_ID, versionId = env.AGENTENGINE_AGENT_VERSION_ID;
   if (!identifier(agentId) || !identifier(versionId)) fail('MANAGED_HOST_IDENTITY_INVALID', '平台 AgentId 和 VersionId 必须明确提供');
@@ -66,6 +66,7 @@ export async function loadManagedRuntimeDefinition({ manifest, env = process.env
   // ordinary per-session permission checks still own every invocation.
   const bindings = { ...(profile || ksxc ? { modelProfileId: declaration.model, modelProfileIds: [declaration.model] } : {}),
     ...(declaration.framework === 'harness' && !remoteHarness ? { tools: defaultNativeToolBindings({ env }) } : {}),
+    ...(!ksxc && localSkillIds.length ? { skills: localSkillIds.map(resourceId => ({ resourceId })) } : {}),
     ...managedResourceBindings(declaration.resources) };
   // The platform declaration is the only authority for a managed Agent, so the
   // local Studio `spec.memory` projection must be materialized here: without it

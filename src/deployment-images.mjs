@@ -23,7 +23,7 @@ const supportedVersion = (current, minimum) => {
   return true;
 };
 
-export function parseStudioImageCatalog(data, { runtime, clientVersion = '0.0.1' } = {}) {
+export function parseStudioImageCatalog(data, { runtime, clientVersion = '0.0.1', releaseId } = {}) {
   if (!isStudioRuntimeType(runtime) || !VERSION.test(clientVersion)) fail('DEPLOYMENT_RUNTIME_UNSUPPORTED', '部署运行时或 Studio 版本无效');
   if (!object(data) || data.Product !== 'agentkit-studio' || data.ClientType !== 'studio'
     || !ID.test(data.Environment || '') || !ID.test(data.Region || '')) {
@@ -46,8 +46,10 @@ export function parseStudioImageCatalog(data, { runtime, clientVersion = '0.0.1'
   const releases = [], ids = new Set(), incompatible = new Map(), retired = new Map(), outdated = new Map();
   for (const item of raw.releases) {
     const identity = object(item) && typeof item.id === 'string' && ID.test(item.id) ? item.id : null;
+    if (!identity || ids.has(identity)) fail('DEPLOYMENT_CATALOG_INVALID', 'Studio 镜像版本标识无效或重复');
+    ids.add(identity);
     const image = typeof item?.image === 'string' && IMAGE.exec(item.image);
-    if (!object(item) || !identity || ids.has(item.id) || !image
+    if (!image
       || !capabilityList(item.capabilities)
       || (item.runtimeIdentity !== undefined && typeof item.runtimeIdentity !== 'boolean')
       || typeof item.enabled !== 'boolean' || !['preview', 'stable'].includes(item.channel)
@@ -58,9 +60,11 @@ export function parseStudioImageCatalog(data, { runtime, clientVersion = '0.0.1'
       || !VERSION.test(item.minimumStudioVersion || '') || !Number.isInteger(item.port) || item.port !== 8080 || item.platform !== 'linux/amd64'
       || !ID.test(item.version || '') || typeof item.label !== 'string' || !item.label.trim() || item.label.length > 120
       || !Array.isArray(item.notices) || item.notices.some(value => typeof value !== 'string' || value.length > 300)) {
-      fail('DEPLOYMENT_CATALOG_INVALID', `Studio 镜像版本 ${identity || '（标识无效）'} 缺少有效摘要、兼容范围或发布信息`);
+      // An unrelated, incomplete release must not block an explicitly pinned
+      // update. Full listings, defaults and the requested image stay strict.
+      if (releaseId && identity !== releaseId && identity !== raw.defaultReleaseId) continue;
+      fail('DEPLOYMENT_CATALOG_INVALID', `Studio 镜像版本 ${identity} 缺少有效摘要、兼容范围或发布信息`);
     }
-    ids.add(item.id);
     // Preview releases are never promoted through a production scope. Retire the
     // offending entry instead of the whole catalog: a mis-scoped copy of the
     // pre-online history must never disable every deployment in an environment,
@@ -133,9 +137,9 @@ export function createDeploymentImages({ client, configuration, clientVersion })
     const { values } = await configuration.resolve();
     return { region: values.cloudRegion || 'cn-beijing-6', runtime, clientVersion: version };
   }
-  async function readStudioCatalog(scope, options) {
+  async function readStudioCatalog(scope, options, releaseId) {
     const response = await client.getBootstrapConfig(scope, options);
-    return parseStudioImageCatalog(response.data, scope);
+    return parseStudioImageCatalog(response.data, { ...scope, releaseId });
   }
   async function list(runtime, options = {}) {
     return readStudioCatalog(await readScope(runtime), options);
@@ -143,7 +147,7 @@ export function createDeploymentImages({ client, configuration, clientVersion })
   async function resolve(runtime, releaseId, { managed = false, servingImage, ...options } = {}) {
     const scope = await readScope(runtime);
     const [catalog, authority] = await Promise.all([
-      readStudioCatalog(scope, options),
+      readStudioCatalog(scope, options, releaseId),
       managed && client.getManagedRuntimeCatalog ? client.getManagedRuntimeCatalog(scope, options).then(response => response.data) : null,
     ]);
     if (servingImage) {

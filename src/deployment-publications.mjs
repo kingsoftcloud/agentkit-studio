@@ -17,7 +17,7 @@ const unknownReceiptStates = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDAT
 const failedReceiptStates = new Set(['FAILED', 'DELETED', 'ACTION_REQUIRED']);
 const changed = () => portableError('PUBLICATION_PREVIEW_CHANGED', '草稿、云端目标或发布配置已变化，请重新确认发布');
 
-export function createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor, scopesFor = async () => [await scopeFor()], defaultResources, managedBundleRequired, sign,
+export function createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor, scopesFor = async () => [await scopeFor()], defaultResources, sign,
   owned, detail, prepare, create, rollouts, refresh, reconcile, exclusive, describeCandidate, describeRunning, publicationBindings }) {
   const jobs = resourceId => operations.list({ kind, resourceId });
   const successfulBuild = async (agentId, revision) => (await build.list(agentId))
@@ -107,9 +107,6 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     if (!deploymentId) admitDeploymentStorage(resource, catalog, runtime);
     const existingBuild = await successfulBuild(agentId, revision);
     const definition = existingBuild ? await build.resolve(agentId, existingBuild.id) : local;
-    if (adoption && managedBundleRequired(definition)) {
-      throw portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '原地更新仅支持声明式配置，请先移除需要运行包的本地资源。');
-    }
     const candidate = await describeCandidate(definition, resource);
     if (adoption && !candidate.model) {
       throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '请先编辑草稿并绑定可用模型，再更新原实例。');

@@ -1,6 +1,6 @@
 import { createAgentTableControls } from '../components/agent-table.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
-import { deploymentLocationLabel } from '../state/deployment.mjs';
+import { deploymentLocationLabel, LOCAL_SKILL_HOST_NOTICE } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 import { createAgentPublicationLog, publicationStages as stages, publicationTrack } from './agent-publication-log.mjs';
 
@@ -161,6 +161,8 @@ export function createAgentPublication({ ui, hostRemote }) {
                 ] : [])] }),
               preview?.comparison ? h(PublicationComparison, { comparison: preview.comparison }) : null),
           target !== '' && !current ? Note({ role: 'status' }, '正在核对发布目标…') : null,
+          preview?.comparison?.candidate?.bindings?.skills?.length > 0
+            ? Note({ tone: 'warn' }, updating ? '原地更新沿用当前镜像。' : '', LOCAL_SKILL_HOST_NOTICE) : null,
           preview && sourceCloudAgentId ? Note({ tone: 'warn' }, '将按本地草稿全量更新原实例。云端定义未导入模型和资源绑定，请核对本地绑定，避免覆盖云端配置。')
             : preview ? Note({ tone: updating ? 'warn' : undefined }, updating ? '更新可能短暂影响正在运行的会话。此操作会保留所选实例。'
             : '发布会创建云端实例，资源费用以平台计费为准。') : null,

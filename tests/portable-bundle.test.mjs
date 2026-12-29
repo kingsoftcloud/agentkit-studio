@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { stringify } from 'yaml';
+import { createResourceServices } from '../src/host/services/resources.mjs';
+import { loadManagedRuntimeDefinition } from '../src/managed-runtime-definition.mjs';
+import { loadBoundSkills } from '../src/skill-bindings.mjs';
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dirname } from 'node:path';
@@ -121,19 +125,67 @@ test('export and import retain exact build, file modes, resource identity and ta
   assert.equal((await readFile(join(target, 'portable-bundle.zip'))).equals(zip), true);
 });
 
-test('ManagedRuntime loads an Operator-extracted bundle without portable Host credentials', async t => {
+test('ManagedRuntime restores original file modes after CodeSource extraction and rejects modified content', async t => {
   const f = await fixture(t), prepared = await f.portable.prepare(f.agentId, f.record.id);
   const zip = Buffer.from((await f.portable.download(f.agentId, f.record.id, prepared.bundleId)).base64, 'base64');
   const extracted = join(f.root, 'managed-extracted');
   for (const file of readZipFiles(zip)) {
     const path = join(extracted, file.name);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, file.data, { mode: file.executable ? 0o700 : 0o600 });
+    await writeFile(path, file.data, { mode: 0o755 });
   }
   const runtime = await loadPortableRuntimeDirectory(extracted, { AGENTKIT_HOME: join(f.root, 'managed-home') });
   const skill = await runtime.loadSkill(f.skillId);
   assert.equal(skill.definitions.length, 1);
-  assert.match(await readFile(join(skill.definitions[0].resourceBase.path, 'SKILL.md'), 'utf8'), /inventory-format/);
+  const directory = skill.definitions[0].resourceBase.path;
+  assert.match(await readFile(join(directory, 'SKILL.md'), 'utf8'), /inventory-format/);
+  assert.equal((await stat(join(directory, 'SKILL.md'))).mode & 0o111, 0);
+  assert.ok((await stat(join(directory, 'scripts', 'format.sh'))).mode & 0o100);
+  const entry = runtime.manifest.resources.skills[0].roots[0];
+  await writeFile(join(extracted, entry, 'SKILL.md'), 'modified');
+  await assert.rejects(loadPortableRuntimeDirectory(extracted), { code: 'PORTABLE_BUNDLE_INVALID' });
+});
+
+test('managed Host selects the frozen local Skill and still resolves the declared Skill Center space', async t => {
+  const resource = { kind: 'skill-space', id: 'space-one' };
+  const f = await fixture(t, { runtime: 'dsh-native', bindings: {
+    skills: ['local-one', { resourceId: 'local-one' }, { resourceId: 'disabled', enabled: false }],
+    plugins: [{ enabled: true, config: { binding: { resource } } }],
+  } });
+  const raw = stringify({ name: 'employee', framework: 'dsh-native', artifact_type: 'ManagedRuntime',
+    runtime: { name: 'dsh-native', version: 'studio-test.1' }, model: 'model', prompt: 'Use the bound skills.',
+    resources: { skill_spaces: [{ id: resource.id }] } });
+  const manifest = join(f.root, 'agentengine.yaml');
+  await writeFile(manifest, raw);
+  const env = { AGENTKIT_HOME: join(f.root, 'managed'), AGENTENGINE_AGENT_ID: 'ar-managed-example',
+    AGENTENGINE_AGENT_VERSION_ID: 'v2', AGENTENGINE_MANAGED_RUNTIME_NAME: 'dsh-native',
+    AGENTENGINE_MANAGED_RUNTIME_VERSION: 'studio-test.1', AGENTENGINE_MANIFEST_PROTOCOL: 'runtime-manifest/v1',
+    AGENTENGINE_MANIFEST_SHA256: sha256(raw), OPENAI_BASE_URL: 'https://model.example/v1', AGENTKIT_MODEL_API_KEY: 'fixture' };
+  for (const managed of [false, true]) {
+    // The old portable format can contain a cloud snapshot. A managed Host
+    // must never let those bytes override its authorized cloud adapter.
+    const prepared = await f.portable.prepare(f.agentId, f.record.id, { managed });
+    assert.equal(prepared.skillCount, managed ? 1 : 2);
+    const zip = Buffer.from((await f.portable.download(f.agentId, f.record.id, prepared.bundleId)).base64, 'base64');
+    const extracted = join(f.root, managed ? 'current' : 'legacy');
+    for (const file of readZipFiles(zip)) {
+      const path = join(extracted, file.name);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, file.data, { mode: file.executable ? 0o700 : 0o600 });
+    }
+    const portableRuntime = await loadPortableRuntimeDirectory(extracted, env);
+    const managedRuntime = await loadManagedRuntimeDefinition({ manifest, env, localSkillIds: portableRuntime.localSkillIds });
+    const cloudReads = [];
+    const services = createResourceServices({ effect: callback => t.after(callback()) }, {
+      storeDir: join(f.root, 'store'), portableRuntime, managedRuntime, env,
+      resourceAdapterFactory: () => ({ loadSkill: async id => { cloudReads.push(id); return { content: 'live space' }; } }),
+    });
+    const bound = await loadBoundSkills(managedRuntime.agent.spec.bindings, await services.resourceAdaptersPromise);
+    assert.deepEqual(bound.map(item => item.resourceId), ['local-one', resource.id]);
+    assert.match(bound[0].value.content, /SKU\|COUNT/);
+    assert.equal(bound[1].value.content, 'live space');
+    assert.deepEqual(cloudReads, [resource.id]);
+  }
 });
 
 test('resource content changes yield a new export identity while an old export stays immutable', async t => {

@@ -2,6 +2,8 @@ export const DEPLOYMENT_LABELS = { PREPARED: '待提交', UPLOADING: '上传运�
 
 export const DEPLOYMENT_POLL_STATES = new Set(['PREPARED', 'UPLOADING', 'UPLOADED', 'CREATING', 'PROVISIONING', 'CONFIGURING', 'TOKEN_PENDING', 'STARTING', 'UPDATING', 'UPDATE_UNKNOWN', 'AVAILABLE_UPDATING', 'DELETING', 'DELETE_UNKNOWN']);
 
+export const LOCAL_SKILL_HOST_NOTICE = '请确认云端运行镜像支持加载本地技能。旧镜像即使发布成功，对话也可能无法使用这些技能。';
+
 // Only reconcile managed receipts. Legacy container refresh can also configure access.
 export function deploymentWatchKey(records) {
   return JSON.stringify(records.filter(item => item.deploymentType === 'ManagedRuntime' && DEPLOYMENT_POLL_STATES.has(item.state))

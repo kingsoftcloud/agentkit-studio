@@ -11,6 +11,7 @@ import { createAgentServices } from '../src/host/services/agents.mjs';
 import { createStudioDeployments } from '../src/studio-deployments.mjs';
 import { sha256 } from '../src/portable-resources.mjs';
 import { createProductClient } from '../src/remote/control-client.mjs';
+import { createAgentEngineClient } from '../src/server-client.mjs';
 
 const localId = 'ar-local-0123456789abcdef';
 const otherLocalId = 'ar-local-f0123456789abcde';
@@ -85,6 +86,54 @@ test('managed receipts preserve live version and safe cloud fields without inven
   assert.equal(missing.items[0].cloudStatus, 'unknown');
   assert.equal(missing.statusCounts.unknown, 1);
   assert.equal(missing.items[0].deployments[0].cloudAgentId, cloudId);
+});
+
+test('the workbench identifies the failed platform target without disclosing the error payload', async () => {
+  const state = { Ready: false, Phase: 'FAILED', ObservedVersionId: 'v2', DesiredVersionId: 'v1',
+    Error: { Message: 'private-deployment-log' } };
+  const client = createAgentEngineClient({
+    configuration: { resolve: async () => ({ values: { cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' } }) },
+    fetchImpl: async () => Response.json({ Code: 0, Data: {
+      Basic: { AgentId: cloudId, Status: 'RUNNING', Framework: 'dsh-native' },
+      Deployment: { DeploymentType: 'ManagedRuntime' }, DeploymentState: state,
+    } }),
+  });
+  const { remote } = setup({ receipts: async () => [], getAgent: client.getAgent });
+  const read = async () => (await remote.agentWorkbench({ agentId: cloudId })).cloudAgent;
+  const failed = await read();
+  assert.equal(failed.deployment.failedVersionId, 'v1');
+  assert.equal(failed.deployment.observedVersionId, null);
+  assert.doesNotMatch(JSON.stringify(failed), /private-deployment-log/);
+  state.Phase = 'DEPLOYING';
+  assert.equal((await read()).deployment.failedVersionId, undefined);
+});
+
+test('a known cloud rollback restores the frozen build only after deployment verification', async () => {
+  let current = receipt(1, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionId: 'second',
+    buildId: 'build-2', revision: 2, versions: [{ id: 'initial', platformVersionId: 'v1' }, { id: 'second', platformVersionId: 'v2' }] });
+  let verified = false;
+  const { remote } = setup({
+    getAgent: async () => ({ ...cloud, deployment: { ...cloud.deployment, observedVersionId: 'v1' } }),
+    deploymentService: {
+      workbenchReceipts: async () => [current],
+      refresh: async id => {
+        assert.equal(id, current.id);
+        if (!verified) throw Error('verification unavailable');
+        current = { ...current, versionId: 'initial', revision: 1, buildId: 'build-1' };
+        return current;
+      },
+    },
+  });
+  const read = () => remote.agentWorkbench({ agentId: cloudId });
+  const blocked = await read();
+  assert.equal(blocked.frozenAgent, null);
+  assert.equal(blocked.warnings.at(-1).code, 'CLOUD_VERSION_CHANGED');
+  verified = true;
+  const restored = await read();
+  assert.deepEqual(restored.warnings, []);
+  assert.equal(restored.frozenAgent.buildId, 'build-1');
+  assert.equal(restored.deployments[0].versionId, 'initial');
+  assert.equal(restored.localAgent.metadata.revision, 2);
 });
 
 test('the list verifies an omitted running version for a published local draft, like the detail page', async () => {

@@ -6,6 +6,7 @@ import { resolvePortableNativeBuiltins } from './portable-native-tools.mjs';
 import { nativeVisionProfileId } from './native-vision-model.mjs';
 import { isSensitiveRequestHeader, modelRuntimeOptions, requestHeaders } from './model-profile-contract.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
+import { boundSkillResources } from './skill-bindings.mjs';
 import { LOCAL_SKILL_INSTALLATION_FILE } from './skill-discovery.mjs';
 
 export const portableError = (code, message) => Object.assign(new Error(message), { code });
@@ -75,7 +76,7 @@ async function collectDirectory(root, prefix, files, limits, depth = 0) {
   }
 }
 
-export async function capturePortableResources({ record, models, adapters, configuration, credentials }) {
+export async function capturePortableResources({ record, models, adapters, configuration, credentials, managed = false }) {
   rejectInlineSecrets(record.spec);
   rejectInlineSecrets(record.metadata);
   const bindings = record.spec.bindings || record.bindings || {}, runtime = record.spec.runtime?.type;
@@ -127,7 +128,9 @@ export async function capturePortableResources({ record, models, adapters, confi
       ...modelRuntimeOptions(profile) });
   }
   const mcps = [];
-  for (const binding of bindings.mcpServers || []) {
+  // Managed MCP descriptors and Skill Center references are resolved from
+  // the platform declaration. Do not export a second, stale copy of either.
+  for (const binding of managed ? [] : bindings.mcpServers || []) {
     const detail = await adapters.describeMcp(binding), envRefs = {}, headers = {};
     const inline = Object.entries(detail.headers || {});
     for (const [header, value] of inline) {
@@ -146,7 +149,7 @@ export async function capturePortableResources({ record, models, adapters, confi
     mcps.push({ resourceId: detail.resourceId, endpointUrl: endpoint(detail.endpoint), headers, envRefs });
   }
   const skills = [], files = [], limits = { bytes: 0, count: 0 };
-  const skillIds = [...new Set([...(bindings.skills || []).map(idOf), ...cloudResources.filter(item => item.kind === 'skill-space').map(idOf)])];
+  const skillIds = boundSkillResources(managed ? { skills: bindings.skills } : bindings).map(item => item.resourceId);
   for (const resourceId of skillIds) {
     const loaded = await adapters.loadSkill(resourceId), roots = [];
     if (!loaded.definitions?.length) throw portableError('PORTABLE_SKILL_EMPTY', '绑定的 Skill 没有可打包的文件');
@@ -161,7 +164,7 @@ export async function capturePortableResources({ record, models, adapters, confi
   }
   const remote = cloudResources.filter(item => ['knowledge-base', 'memory-instance'].includes(item.kind));
   const cloud = {};
-  if (remote.length) {
+  if (!managed && remote.length) {
     const { values } = await configuration.resolve();
     cloud.cloudServerUrl = endpoint(values.cloudServerUrl || 'https://aicp.ksyun.com');
     cloud.cloudRegion = values.cloudRegion || 'cn-beijing-6';

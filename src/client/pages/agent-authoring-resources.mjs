@@ -1,5 +1,6 @@
 export async function authoringResources(hostRemote, kind, runtime, signal) {
   const query = { kind, limit: 200, ...(kind === 'mcp' ? { catalog: 'custom-mcp' }
+    : kind === 'skill' ? { source: 'local' }
     : runtime === 'harness' ? { runtimeType: runtime } : {}) };
   const first = await hostRemote.resources(query);
   const items = [...first.items];

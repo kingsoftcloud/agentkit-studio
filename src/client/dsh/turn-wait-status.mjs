@@ -1,11 +1,14 @@
 // The Host owns submission, retries and cancellation. Only acknowledge a
 // follow-up once the Host has actually put it in the current turn's inbox.
-function waitingStep({ timeline, legacy }) {
+function waitingStep({ timeline, nodes }) {
   const turn = timeline.turns.get(timeline.turnOrder.at(-1));
   const step = turn?.steps.at(-1);
-  if (turn?.status !== 'open' || step?.status !== 'open' || legacy.runningCalls.length) return;
+  if (turn?.status !== 'open' || step?.status !== 'open') return;
   const assistant = step.data.get('assistant-step');
   if (assistant && (assistant.status !== 'running' || assistant.blocks.length)) return;
+  // In the pinned DSH ChatSnapshot a tool root gains its kind when its result arrives.
+  const tools = nodes.turnDataSource(turn.turn, 'tool-call').getSnapshot();
+  if (tools.some(({ root }) => !('kind' in root))) return;
   return step.start?.seq;
 }
 

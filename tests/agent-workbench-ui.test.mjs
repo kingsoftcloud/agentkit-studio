@@ -334,6 +334,75 @@ test('a READY deployment watches platform updates and stops showing stale build 
   assert.equal(ui.button('部署到云端').props.disabled, false);
 });
 
+async function submittedRollback(t, state) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let reads = 0;
+  const ui = harness(cloud(targetB), async () => {
+    reads++;
+    const restored = state.verified;
+    const target = { ...targetB, deploymentType: 'ManagedRuntime', revision: restored ? 2 : 3,
+      versionId: restored ? 'initial' : 'second',
+      versions: [{ id: 'initial', platformVersionId: 'v1' }, { id: 'second', platformVersionId: 'v2' }] };
+    return { localAgent: local, publicationFailed: state.priorFailure,
+      cloudAgent: { ...cloud(target), deployment: { observedVersionId: state.observed, failedVersionId: state.failed } },
+      deployments: [target], selectedDeploymentId: target.id, cloudStatus: 'available',
+      frozenAgent: { metadata: { id: localId, revision: target.revision }, spec: { runtime: { type: 'codex' } } } };
+  }, {}, { refreshDeployment: () => assert.fail('no pending local rollout'),
+    listCloudAgentVersions: async () => ({ Page: 1, PageSize: 10, TotalCount: 0, Versions: [] }) });
+  await ui.settle();
+  ui.changeTab('versions');
+  await ui.settle();
+  ui.nodes().find(node => node.props.ariaLabel === '版本管理').props.onChange('definition');
+  await ui.settle();
+  ui.nodes().find(node => node.type?.name === 'CloudAgentVersions').props.onCloudRollback({
+    agentId: targetB.cloudAgentId, targetVersionId: 'v1',
+  });
+  await ui.settle();
+  ui.changeTab('overview');
+  await ui.settle();
+  const poll = async () => {
+    t.mock.timers.tick(5000);
+    await new Promise(resolve => setImmediate(resolve));
+    await ui.settle();
+  };
+  return { ui, poll, reads: () => reads };
+}
+
+test('platform rollback waits for the target even when the instance already says RUNNING', async t => {
+  const state = { observed: 'v2', priorFailure: true };
+  const { ui, poll, reads } = await submittedRollback(t, state);
+  for (const version of ['v2', null, 'v1']) {
+    state.observed = version;
+    await poll();
+    assert.ok(ui.text('云端发布中'));
+    assert.equal(ui.text('部署版本 r3 · 只读'), false);
+    assert.equal(ui.button('对话 · 云端 Agent').props.disabled, true);
+  }
+  state.verified = true;
+  await poll();
+  assert.ok(ui.text('部署版本 r2 · 只读'));
+  assert.equal(ui.button('对话 · 云端 Agent').props.disabled, false);
+  const settled = reads();
+  await poll();
+  assert.equal(reads(), settled);
+});
+
+test('only failure of the requested rollback version stops following a still-running instance', async t => {
+  const state = { observed: 'v2' };
+  const { ui, poll, reads } = await submittedRollback(t, state);
+  state.observed = null;
+  state.failed = 'older-failure';
+  await poll();
+  assert.ok(ui.text('云端发布中'));
+  state.failed = 'v1';
+  await poll();
+  assert.equal(ui.text('云端发布中'), false);
+  assert.ok(ui.text('云端回滚失败，请检查目标版本的实例状态和启动日志。'));
+  const settled = reads();
+  await poll();
+  assert.equal(reads(), settled);
+});
+
 test('the header Pod log shortcut is gone while the cloud-run log view stays reachable (#23621/#23859)', async () => {
   const agent = { ...cloud(targetB), managedRuntime: true };
   const ui = harness(local, async () => ({ localAgent: local, cloudAgent: agent, cloudStatus: 'available', deployments: [] }), {},

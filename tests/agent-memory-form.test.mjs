@@ -312,22 +312,27 @@ test('workbench editing keeps the existing Agent policy and memory controls', ()
   assert.ok(findBy(tree, byAria('启用跨会话记忆')));
 });
 
-test('form: the local skill picker requests only local skills', async () => {
-  const calls = [];
-  const harness = formHarness({}, {
-    hostRemote: {
-      resources: query => {
-        calls.push(query);
-        return Promise.resolve({ items: query?.kind === 'model' ? [{ resourceId: 'model-1', displayName: 'Model 1' }] : [] });
-      },
-      quickAuthorAgent: async () => ({ metadata: { id: 'created', name: 'Created', revision: 1 } }),
-      updateAgent: async () => ({ metadata: { id: 'updated', name: 'Updated', revision: 2 } }),
-    },
-  });
+test('form: editing can bind a local Skill from the second page and preserve the first page binding', async () => {
+  const initialAgent = { metadata: { id: 'a1', name: 'Agent', revision: 2 }, source: 'local', spec: {
+    runtime: { type: 'dsh-native' }, bindings: { modelProfileId: 'model-1', skills: [{ resourceId: 'first' }] },
+  } };
+  const harness = formHarness({ initialAgent, onCreated() {}, onBack() {} });
+  const resources = harness.hostRemote.resources;
+  harness.hostRemote.resources = async query => {
+    if ((query?.kind ?? query) !== 'skill') return resources(query);
+    assert.equal(query.source, 'local');
+    return query.cursor === 'more' ? { items: [{ resourceId: 'second', name: '报告校对' }] }
+      : { items: [{ resourceId: 'first', name: '报告生成' }], nextCursor: 'more' };
+  };
   harness.render();
   await harness.flush();
-  assert.ok(calls.some(query => query?.kind === 'skill' && query.source === 'local'));
-  assert.equal(calls.some(query => query === 'skill'), false);
+  const tree = advance(harness, harness.render());
+  const card = findBy(tree, node => node.type === 'label' && walk(node).some(item => item.children.includes('报告校对')));
+  assert.ok(card, 'the second page is visible');
+  findBy(walk(card), node => node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  const confirmation = advance(harness, harness.render());
+  await findBy(confirmation, byButtonText('保存 Agent')).props.onClick();
+  assert.deepEqual(harness.captured.update.spec.bindings.skills.map(item => item.resourceId), ['first', 'second']);
 });
 
 test('form: harness blank create offers the local memory source and needs no binding', async () => {

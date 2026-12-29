@@ -7,6 +7,7 @@ import { createZip, readZipFiles, readZipEntry, buildIdFor } from './zip.mjs';
 import { createStudioBuild } from './studio-build.mjs';
 import { validateBuildEngineManifest } from './build-engine.mjs';
 import { createAgentStore } from './agent-store.mjs';
+import { boundSkillResources } from './skill-bindings.mjs';
 import { materializeCloudSkill } from './skill-files.mjs';
 import { capturePortableResources, portableError, sha256, rejectInlineSecrets } from './portable-resources.mjs';
 import { validatePortableNativeBuiltin } from './portable-native-tools.mjs';
@@ -17,6 +18,10 @@ const validBundleId = id => /^bundle_[0-9a-f]{64}$/.test(id || '');
 const json = value => JSON.stringify(value, null, 2);
 
 export function verifyPortableBundle(zip) {
+  return verifyArchive(zip, false);
+}
+
+function verifyArchive(zip, extracted) {
   try {
     const files = readZipFiles(zip), byName = new Map(files.map(file => [file.name, file]));
     const manifest = JSON.parse(byName.get('portable.json').data.toString('utf8'));
@@ -26,7 +31,11 @@ export function verifyPortableBundle(zip) {
     if (files.length !== identity.files.length + 1 || new Set(identity.files.map(file => file.name)).size !== identity.files.length) throw new Error('unexpected files');
     for (const entry of identity.files) {
       const file = byName.get(entry.name);
-      if (entry.name === 'portable.json' || !file || sha256(file.data) !== entry.sha256 || file.data.length !== entry.bytes || file.executable !== entry.executable) throw new Error('file changed');
+      if (entry.name === 'portable.json' || !file || sha256(file.data) !== entry.sha256 || file.data.length !== entry.bytes
+        || typeof entry.executable !== 'boolean' || (!extracted && file.executable !== entry.executable)) throw new Error('file changed');
+      // CodeSource mounts every file as 0755. Recover the original executable
+      // bit from the content-addressed manifest, never from the mounted mode.
+      if (extracted) file.executable = entry.executable;
       if (file.name !== 'agent-bundle.zip' && !/^skills\/[0-9a-f]{24}\/\d+\/.+/.test(file.name)) throw new Error('unexpected file');
     }
     const definition = JSON.parse(readZipEntry(byName.get('agent-bundle.zip').data, 'agent-bundle/manifest.json'));
@@ -60,10 +69,10 @@ export function createPortableBundles({ storeDir, build, models, adapters, confi
     if (!validBundleId(bundleId)) throw portableError('PORTABLE_ID_INVALID', '运行包标识无效');
     return join(storeDir, 'portable-exports', `${bundleId}.zip`);
   }
-  async function prepare(agentId, buildId) {
+  async function prepare(agentId, buildId, { managed = false } = {}) {
     const record = await build.resolve(agentId, buildId);
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId) || record.metadata.local === false) throw portableError('PORTABLE_AGENT_UNSUPPORTED', '运行包目前只支持本地 Agent Build');
-    const { resources, requirements, files, nativeBuiltin } = await capturePortableResources({ record, models, adapters, configuration, credentials });
+    const { resources, requirements, files, nativeBuiltin } = await capturePortableResources({ record, models, adapters, configuration, credentials, managed });
     files.unshift({ name: 'agent-bundle.zip', data: Buffer.from((await build.download(agentId, buildId)).base64, 'base64'), executable: false });
     const identity = { format: FORMAT, agentId, buildId, resources, requirements,
       files: files.map(file => ({ name: file.name, bytes: file.data.length, sha256: sha256(file.data), executable: Boolean(file.executable) })),
@@ -123,16 +132,14 @@ async function readPortableDirectory(root, relative = '') {
     const path = join(root, name);
     if (entry.isSymbolicLink()) throw portableError('PORTABLE_BUNDLE_SYMLINK', '运行包目录不能包含符号链接');
     if (entry.isDirectory()) files.push(...await readPortableDirectory(root, name));
-    else if (entry.isFile()) {
-      const info = await lstat(path);
-      files.push({ name, data: await readFile(path), executable: Boolean(info.mode & 0o111) });
-    } else throw portableError('PORTABLE_BUNDLE_FILE_INVALID', '运行包目录包含不支持的文件类型');
+    else if (entry.isFile()) files.push({ name, data: await readFile(path) });
+    else throw portableError('PORTABLE_BUNDLE_FILE_INVALID', '运行包目录包含不支持的文件类型');
   }
   return files;
 }
 
 async function loadPortableRuntimeArchive(zip, home, env = process.env, { managed = false } = {}) {
-  const { manifest, files } = verifyPortableBundle(zip);
+  const { manifest, files, definition } = verifyArchive(zip, managed);
   if (!managed) {
     const missing = [...new Set(manifest.requirements.filter(item => !String(env[item.name] || '').trim()).map(item => item.name))];
     if (missing.length) throw portableError('PORTABLE_CREDENTIAL_MISSING', `目标 Host 缺少运行包声明的凭证：${missing.join(', ')}`);
@@ -140,8 +147,13 @@ async function loadPortableRuntimeArchive(zip, home, env = process.env, { manage
       if (env[key] !== expected) throw portableError('PORTABLE_RUNTIME_MISMATCH', `请将 ${key} 设置为运行包中对应的标识`);
     }
   }
+  // Older bundles also snapshot skills from cloud spaces. Only explicit
+  // local bindings belong to the managed Host's frozen Skill adapter.
+  const bindings = definition.spec.bindings || definition.bindings;
+  const localSkillIds = managed ? boundSkillResources({ skills: bindings?.skills }).map(item => item.resourceId) : [];
   const skillValues = new Map();
   for (const skill of manifest.resources.skills) {
+    if (managed && !localSkillIds.includes(skill.resourceId)) continue;
     const definitions = [];
     for (const root of skill.roots) {
       const entries = files.filter(file => file.name.startsWith(`${root}/`)).map(file => ({ ...file, name: file.name.slice(root.length + 1) }));
@@ -149,8 +161,11 @@ async function loadPortableRuntimeArchive(zip, home, env = process.env, { manage
     }
     skillValues.set(skill.resourceId, { name: skill.resourceId, content: definitions.map(item => item.content).join('\n\n'), definitions });
   }
-  return { manifest,
-    resourceStore: { get: async id => manifest.resources.mcps.find(item => item.resourceId === id) || null },
+  if (localSkillIds.some(id => !skillValues.get(id)?.definitions.length)) {
+    throw portableError('PORTABLE_SKILL_MISSING', '运行包未包含绑定的本地技能');
+  }
+  return { manifest, localSkillIds,
+    resourceStore: { get: async id => managed ? null : manifest.resources.mcps.find(item => item.resourceId === id) || null },
     loadSkill: async id => {
       const value = skillValues.get(String(id));
       if (!value) throw portableError('PORTABLE_SKILL_MISSING', '运行包未包含所请求的 Skill');

@@ -252,7 +252,7 @@ export function createAgentForm({
         readModels(),
         hostRemote.resources({ kind: 'tool', runtimeType: form.runtime }),
         authoringResources(hostRemote, 'mcp', form.runtime, request.signal),
-        hostRemote.resources({ kind: 'skill', source: 'local' }),
+        authoringResources(hostRemote, 'skill', form.runtime, request.signal),
       ])
         .then(results => {
           if (!alive) return;
