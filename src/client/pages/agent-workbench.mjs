@@ -46,14 +46,16 @@ const targetLabel = target => [deploymentLocationLabel(target), target.cloudAgen
 const bindingLabel = item => typeof item === 'string' ? item : item?.name || item?.resourceId || item?.id;
 const bindingSummary = items => (Array.isArray(items) ? items : []).map(bindingLabel).filter(Boolean).join('、');
 
-const mcpId = item => typeof item === 'string' ? item : item?.resourceId || item?.id;
-function mcpName(item) {
-  return [item?.name, item?.displayName].find(value => typeof value === 'string' && value.trim() && value !== mcpId(item));
+const resourceId = item => typeof item === 'string' ? item : item?.resourceId || item?.id;
+function resourceName(item, kind) {
+  const labels = kind === 'skill' ? [item?.displayName, item?.name] : [item?.name, item?.displayName];
+  return labels.find(value => typeof value === 'string' && value.trim() && value.trim() !== resourceId(item));
 }
-function mcpSummary(bindings, names) {
+function resourceSummary(bindings, names, kind) {
   if (!Array.isArray(bindings) || !bindings.length) return '— —';
-  return bindings.map(item => names?.get(mcpId(item)) || mcpName(item)
-    || (names ? '服务名称暂不可用' : '正在加载服务名称…')).join('、');
+  const label = kind === 'skill' ? '技能' : '服务';
+  return bindings.map(item => names?.get(resourceId(item)) || resourceName(item, kind)
+    || (names ? `${label}名称暂不可用` : `正在加载${label}名称…`)).join('、');
 }
 
 export function confirmAgentDeletion(actions, local, target = '') {
@@ -93,7 +95,25 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     .map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))));
   const badge = (status, title) => agentStatus(h, status, title);
 
-  function Definition({ agent, target, modelResources, mcpNames, runningVersion }) {
+  function useResourceNames(kind, bindings, { selection, refreshKey, retry, runtime }) {
+    const key = Array.isArray(bindings) && bindings.length ? JSON.stringify(bindings.map(resourceId)) : '';
+    const [catalog, setCatalog] = useState(null);
+    useEffect(() => {
+      if (!key) return;
+      const controller = new AbortController();
+      const finish = names => {
+        if (!controller.signal.aborted) setCatalog({ key, selection, refreshKey, retry, runtime, names });
+      };
+      authoringResources(hostRemote, kind, runtime, controller.signal)
+        .then(({ items }) => finish(new Map(items.map(item => [resourceId(item), resourceName(item, kind)]))))
+        .catch(() => finish(new Map()));
+      return () => controller.abort();
+    }, [kind, key, selection, refreshKey, retry, runtime]);
+    return catalog?.key === key && catalog.selection === selection && catalog.runtime === runtime
+      && catalog.refreshKey === refreshKey && catalog.retry === retry ? catalog.names : null;
+  }
+
+  function Definition({ agent, target, modelResources, mcpNames, skillNames, runningVersion }) {
     const { metadata = {}, spec = {} } = agent;
     const bindings = spec.bindings || {};
     const runtime = spec.runtime?.type;
@@ -124,7 +144,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       Section({ title: '能力与资源' }, h('div', { className: 'ak-workbench-resource-grid' },
         h('div', null, h('h4', null, '本地资源与能力'), fields([
           ['Native 工具', runtime === 'dsh-native' ? '由运行时管理' : bindingSummary(bindings.tools) || '— —'],
-          ['MCP 服务', mcpSummary(bindings.mcpServers, mcpNames)], ['本地技能', bindingSummary(bindings.skills) || '— —'],
+          ['MCP 服务', resourceSummary(bindings.mcpServers, mcpNames, 'mcp')],
+          ['本地技能', resourceSummary(bindings.skills, skillNames, 'skill')],
         ])),
         h('div', null, h('h4', null, '云端资源与能力'), fields([
           ['知识库', bindingSummary(resources.filter(resource => resource.kind === 'knowledge-base')) || '— —'],
@@ -278,22 +299,10 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     // Resolve labels against the same catalog as the form, without changing stored bindings or the published snapshot.
     const definition = view === 'local' ? tab === 'define' && displayLocal
       : tab === 'overview' && displayCloud && (displayFrozen || displayCloud);
-    const servers = definition?.spec?.bindings?.mcpServers;
-    const mcpKey = visible && Array.isArray(servers) && servers.length ? JSON.stringify(servers.map(mcpId)) : '';
-    const [mcpCatalog, setMcpCatalog] = useState(null);
-    const mcpNames = mcpCatalog?.key === mcpKey && mcpCatalog.selection === selection
-      && mcpCatalog.refreshKey === refreshKey && mcpCatalog.retry === retry ? mcpCatalog.names : null;
-    useEffect(() => {
-      if (!mcpKey) return;
-      const controller = new AbortController();
-      const finish = names => {
-        if (!controller.signal.aborted) setMcpCatalog({ key: mcpKey, selection, refreshKey, retry, names });
-      };
-      authoringResources(hostRemote, 'mcp', runtime, controller.signal)
-        .then(({ items }) => finish(new Map(items.map(item => [mcpId(item), mcpName(item)]))))
-        .catch(() => finish(new Map()));
-      return () => controller.abort();
-    }, [mcpKey, selection, refreshKey, retry, runtime]);
+    const bindings = visible && definition?.spec?.bindings;
+    const context = { selection, refreshKey, retry, runtime };
+    const mcpNames = useResourceNames('mcp', bindings?.mcpServers, context);
+    const skillNames = useResourceNames('skill', bindings?.skills, context);
 
     const pickView = next => {
       if (next === view) return;
@@ -536,7 +545,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
             ? h(CurrentVersion, { agentId: cloudId, refreshKey: [refreshKey, retry, observedVersionId], recovery: true, observedVersionId })
             : restore && observedVersionId && h('p', { className: 'ak-draft-version' }, '恢复版本：' + observedVersionId + '（线上）'),
           restore || Button({ variant: 'outline', onClick: () => { pickView('cloud'); setTab('versions'); } }, '查看发布记录')));
-      else if (tab === 'define' && displayLocal) body = h(Definition, { agent: displayLocal, mcpNames, target: displayTarget, runningVersion: displayCloud?.deployment?.observedVersionId,
+      else if (tab === 'define' && displayLocal) body = h(Definition, { agent: displayLocal, mcpNames, skillNames, target: displayTarget, runningVersion: displayCloud?.deployment?.observedVersionId,
         modelResources: modelResources?.runtime === runtime ? modelResources?.items : null });
       else if (!local) body = h(EmptyState, { title: pending ? '正在读取本地定义' : '当前工作区没有此 Agent 的本地草稿' });
       else if (tab === 'delivery') {
@@ -606,7 +615,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     } else {
       body = h('div', { className: 'ak-workbench-sections' },
         displayCloud ? h('div', { className: 'ak-workbench-view-hint' }, displayFrozen && displayTarget?.revision ? `部署版本 r${displayTarget.revision} · 只读` : '当前云端定义 · 只读') : null,
-        displayCloud ? h(Definition, { agent: displayFrozen || displayCloud, mcpNames, target: displayTarget, runningVersion: displayCloud?.deployment?.observedVersionId }) : null,
+        displayCloud ? h(Definition, { agent: displayFrozen || displayCloud, mcpNames, skillNames, target: displayTarget, runningVersion: displayCloud?.deployment?.observedVersionId }) : null,
         displayTarget || displayCloud ? Section({ title: '云端状态', meta: cloudStatus, className: 'ak-workbench-card ak-workbench-version-summary' }, cloudFacts) : cloudEmpty);
     }
 

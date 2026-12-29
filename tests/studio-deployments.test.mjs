@@ -2382,14 +2382,18 @@ for (const runtime of ['dsh-native', 'harness', 'codex']) {
     const draft = { metadata: { id: agentId, local: true, name: 'Description test', revision: 3, description: 'Old metadata' },
       spec: { runtime: { type: runtime }, instructions: { system: prompt }, bindings: { modelProfileId: 'model', mcpServers: [] } } };
     const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } });
-    let deploymentId = null;
-    for (const [raw, expected] of [
+    let deploymentId = null, previousVersion;
+    const editedPrompt = 'Revised instruction\nSecond instruction';
+    for (const [raw, expected, currentPrompt = prompt] of [
       ['第一行\r\n第二行', '第一行\n第二行'],
       ['1. 发布后编辑，修改描述\n2. 保留原实例，再次发布', '1. 发布后编辑，修改描述\n2. 保留原实例，再次发布'],
-      ['First\rLast', 'First\nLast'],
-      ['First Last', 'First Last'],
+      // Edit only the prompt while retaining the previously published multiline description.
+      ['1. 发布后编辑，修改描述\n2. 保留原实例，再次发布', '1. 发布后编辑，修改描述\n2. 保留原实例，再次发布', editedPrompt],
+      ['First\rLast', 'First\nLast', editedPrompt],
+      ['First Last', 'First Last', editedPrompt],
     ]) {
       draft.spec.description = raw;
+      draft.spec.instructions = { system: currentPrompt };
       const input = { agentId, revision: draft.metadata.revision, deploymentId };
       const { previewId } = await service.preparePublication(input);
       await service.publish({ ...input, previewId, requestId: randomUUID() });
@@ -2400,15 +2404,20 @@ for (const runtime of ['dsh-native', 'harness', 'codex']) {
       if (!deploymentId) deploymentId = receipt.deploymentId;
       assert.equal(receipt.deploymentId, deploymentId);
       const [, payload] = f.calls.findLast(([action]) => ['create', 'update'].includes(action));
+      assert.equal(receipt.cloudAgentId, f.remote.Basic.AgentId);
+      assert.equal(payload.ExpectedVersionId, previousVersion);
+      assert.equal(receipt.platformVersionId, f.remote.DeploymentState.ObservedVersionId);
+      assert.notEqual(receipt.platformVersionId, previousVersion);
+      previousVersion = receipt.platformVersionId;
       assert.equal(payload.Description, expected);
       assert.equal(draft.spec.description, raw);
       const config = payload.ManagedRuntimeConfig;
       const manifest = parseManagedRuntimeManifest(config.Manifest, { runtimeName: config.RuntimeName, runtimeVersion: config.RuntimeVersion });
       assert.equal(manifest.description, expected.replaceAll('\n', ' '));
-      assert.equal(manifest.prompt, prompt);
+      assert.equal(manifest.prompt, currentPrompt);
       draft.metadata.revision++;
     }
-    assert.deepEqual(f.calls.map(([action]) => action).filter(x => ['create', 'update'].includes(x)), ['create', 'update', 'update', 'update']);
+    assert.deepEqual(f.calls.map(([action]) => action).filter(x => ['create', 'update'].includes(x)), ['create', 'update', 'update', 'update', 'update']);
   });
 }
 

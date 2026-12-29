@@ -217,3 +217,65 @@ test('publication IDs open aligned tracks for the selected local log and cloud r
     await drawer.waitFor({ state: 'detached' });
   }
 });
+
+test('instance headers stay aligned and keep their widths when filtering to an empty table (#23889)', {
+  skip: executablePath ? false : 'No installed browser executable', timeout: 30000,
+}, async t => {
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import React, { createElement as h } from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { createCloudReleaseViews } from './src/client/pages/cloud-release-history.mjs';
+    const ui = { React, Pill: 'span' };
+    const root = createRoot(document.getElementById('root'));
+    window.openRelease = version => {
+      const release = { AgentId: 'ar-a', ReleaseId: 'pub-a', VersionId: 'rev-a', Status: 'success' };
+      const { ReleaseHistory } = createCloudReleaseViews({ ui, window, hostRemote: {
+        cloudReleaseDetail: async () => ({ ...release, Stages: [{ Title: '启动服务', Status: 'succeeded' }] }),
+        runtimeInstances: async agentId => ({ agentId, records: [{
+          name: 'ar-20261201100000-0123456789abcdef-0', Status: 'running', Version: version, CreatedAt: '2026-12-01T10:00:00Z',
+        }] }),
+      } });
+      root.render(h(ReleaseHistory, { agentId: release.AgentId, selected: release, onLogs() {} }));
+    };
+  ` }, bundle: true, write: false, define: { 'process.env.NODE_ENV': '"production"' } });
+  const browser = await chromium.launch({ executablePath, headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.setContent('<main data-studio-page="agents" data-studio-shell-main><section id="root" class="ak-workbench"></section></main>');
+  await page.addStyleTag({ content: forms + agentForm + workbench + observability + agentTheme + responsive });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const table = page.getByRole('table', { name: '实例记录' });
+  const headers = () => table.locator('th').evaluateAll(cells => cells.map(cell => {
+    const range = document.createRange();
+    range.selectNodeContents(cell.querySelector('.ak-agent-column-heading')?.firstChild || cell.firstChild);
+    const text = range.getBoundingClientRect();
+    return [cell.offsetLeft, cell.offsetWidth, Math.round(text.top + text.height / 2 - cell.getBoundingClientRect().top)];
+  }));
+  for (const version of ['v42', null]) {
+    await page.evaluate(value => window.openRelease(value), version);
+    await table.locator('th').nth(version ? 4 : 3).waitFor();
+    if (!version) await table.getByText('版本', { exact: true }).waitFor({ state: 'detached' });
+    for (const width of [1280, 864, 520, 375]) {
+      await page.setViewportSize({ width, height: 820 });
+      await table.getByRole('button', { name: '日志' }).waitFor();
+      const before = await headers();
+      assert.equal(before.length, version ? 5 : 4);
+      assert.ok(before.every(col => Math.abs(col[2] - before[0][2]) <= 1), JSON.stringify(before));
+      assert.ok(await table.evaluate(el => el.parentElement.getBoundingClientRect().right <= innerWidth
+        && Array.from(el.rows[1].cells).every(cell => cell.scrollWidth <= cell.clientWidth + 1)));
+      await table.getByLabel('筛选实例状态').selectOption('stopped');
+      const clear = table.getByRole('button', { name: '清空筛选' });
+      await clear.waitFor();
+      assert.ok(await clear.evaluate(button => {
+        const bounds = button.getBoundingClientRect();
+        const frame = button.closest('.studio-table-scroll').getBoundingClientRect();
+        return bounds.left >= frame.left && bounds.right <= frame.right;
+      }));
+      assert.deepEqual(await headers(), before);
+      await clear.click();
+      await table.getByRole('button', { name: '日志' }).waitFor();
+      assert.deepEqual(await headers(), before);
+    }
+  }
+});

@@ -624,7 +624,23 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
 .ak-release-detail .af-section-side { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .ak-workbench-version-table.ak-workbench-table-scroll td { vertical-align: middle; overflow-wrap: anywhere; }
 .ak-workbench-version-table.ak-workbench-table-scroll :is(th,.ak-workbench-status,button:not(.ak-release-version-id,.ak-publication-id)) { white-space: nowrap; }
-.ak-release-detail .ak-workbench-version-table td:first-child { min-width: 105px; max-width: 160px; }
+/* Size the instance columns from the header so a filtered empty row spanning
+   all columns cannot resize them. Version is optional, the last two are fixed. */
+.ak-release-instances .ak-workbench-version-table { container-type: inline-size; }
+.ak-release-instances .ak-workbench-version-table table { table-layout: fixed; min-width: 570px; }
+.ak-release-instances .ak-workbench-version-table table:has(th:nth-child(5)) { min-width: 660px; }
+.ak-release-instances .ak-workbench-version-table th { box-sizing: border-box; height: 40px; vertical-align: middle; }
+.ak-release-instances th:nth-child(2) { width: 17%; }
+.ak-release-instances th:nth-child(3):nth-last-child(3) { width: 15%; }
+.ak-release-instances th:nth-last-child(2) { width: 27%; }
+.ak-release-instances th:last-child { width: 12%; }
+.ak-release-instances td:nth-last-child(2) { white-space: nowrap; }
+.ak-release-instances td:last-child:not([colspan]) .ak-agent-text-action { padding-inline: 0; }
+/* Keep the empty-state action visible even when the headers scroll. */
+.ak-release-instances .ak-instance-empty {
+  position: sticky; inset-inline-start: 10px; width: min(100%, 100cqi - 20px);
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
 .ak-release-traffic { display: inline-flex; align-items: center; gap: 8px; }
 .ak-release-traffic progress { width: 80px; height: 6px; border: 0; border-radius: 4px; overflow: hidden; accent-color: var(--agent-blue); }
 .ak-release-traffic progress::-webkit-progress-bar { background: var(--agent-divider); }
