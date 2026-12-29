@@ -201,6 +201,7 @@ test('DeleteAgent explains a rejected request without leaking upstream content o
   for (const [status, body, code, message] of [
     [400, { Data: null }, 'DEPLOYMENT_DELETE_REJECTED', /拒绝.*核对关联组件/],
     [400, { Data: { AgentId: 'ar-test' } }, 'SERVER_ACTION_FAILED', /无法确认删除结果/],
+    [400, { Data: { Status: 'DELETING', Error: { Code: 'INVALID_PARAMETER' } } }, 'SERVER_ACTION_FAILED', /无法确认删除结果/],
     [400, { Action: 'UpdateAgent' }, 'SERVER_ACTION_FAILED', /无法确认删除结果/],
     [409, { Data: { Error: { Code: 'AGENT_LIFECYCLE_BUSY' } } }, 'DEPLOYMENT_DELETE_BUSY', /暂时无法删除/],
     [409, { Data: { Accepted: true, Error: { Code: 'AGENT_LIFECYCLE_BUSY' } } }, 'SERVER_ACTION_FAILED', /核对删除结果/],

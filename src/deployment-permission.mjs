@@ -64,6 +64,28 @@ export const deploymentRejections = Object.freeze(Object.assign(Object.create(nu
   MANAGED_MANIFEST_INVALID: '云端拒绝了托管运行清单，请检查智能体配置后重新发布。',
 }));
 
+// Only a rejection for this write may release its local claim. A target or
+// an acceptance receipt must be reconciled, even on an error response.
+export function deploymentRejectionCode(name, status, envelope, payload, gatewayCode) {
+  const data = envelope.Data;
+  if (!['CreateAgentProduct', 'UpdateAgent', 'DeleteAgent'].includes(name)
+    || data?.AgentId || data?.TargetVersionId || data?.InstanceId
+    || (envelope.Action && envelope.Action !== name) || Number(envelope.Code) !== status) return null;
+  const deleting = name === 'DeleteAgent';
+  if (deleting && (envelope.Action !== name || data?.Accepted || data?.Deleted || data?.Status === 'DELETING')) return null;
+  const reason = data?.Error?.Code;
+  if (status === 409 && reason === 'AGENT_LIFECYCLE_BUSY')
+    return deleting ? 'DEPLOYMENT_DELETE_BUSY' : 'AGENT_LIFECYCLE_BUSY';
+  if (![400, 422].includes(status) || envelope.Action !== name) return null;
+  const invalid = ['INVALID_PARAMETER', 'INVALID_ARGUMENT', 'VALIDATION_ERROR'].includes(reason);
+  if (deleting) return data == null || invalid ? 'DEPLOYMENT_DELETE_REJECTED' : null;
+  if (payload.DeploymentType === 'ManagedRuntime') {
+    if (envelope.Message === 'MANAGED_MANIFEST_INVALID: invalid description') return 'DEPLOYMENT_DESCRIPTION_REJECTED';
+    if ((reason ?? envelope.ReasonCode ?? gatewayCode) === 'MANAGED_MANIFEST_INVALID') return 'MANAGED_MANIFEST_INVALID';
+  }
+  return invalid ? 'DEPLOYMENT_INPUT_REJECTED' : null;
+}
+
 export function deploymentGatewayError(code, status) {
   if (status === 403 && code === 'AccessDenied') return 'DEPLOYMENT_PERMISSION_DENIED';
   if ([401, 403].includes(status) && ['InvalidClientTokenId', 'ExpiredToken', 'SignatureDoesNotMatch', 'MissingAuthenticationToken'].includes(code)) return 'CLOUD_CREDENTIALS_INVALID';
