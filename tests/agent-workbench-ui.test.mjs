@@ -334,6 +334,51 @@ test('a READY deployment watches platform updates and stops showing stale build 
   assert.equal(ui.button('部署到云端').props.disabled, false);
 });
 
+test('platform rollback waits for the target even when the instance already says RUNNING', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let observed = 'v2', reads = 0;
+  const ui = harness(cloud(targetB), async () => {
+    reads++;
+    const restored = observed === 'v1';
+    const target = { ...targetB, deploymentType: 'ManagedRuntime', platformVersionId: restored ? 'v1' : 'v2',
+      revision: restored ? 2 : 3 };
+    return { localAgent: local, cloudAgent: { ...cloud(target), deployment: { observedVersionId: observed } },
+      deployments: [target], selectedDeploymentId: target.id, cloudStatus: 'available',
+      frozenAgent: { metadata: { id: localId, revision: target.revision }, spec: { runtime: { type: 'codex' } } } };
+  }, {}, { refreshDeployment: () => assert.fail('no pending local rollout'),
+    listCloudAgentVersions: async () => ({ Page: 1, PageSize: 10, TotalCount: 0, Versions: [] }) });
+  await ui.settle();
+  ui.changeTab('versions');
+  await ui.settle();
+  ui.nodes().find(node => node.props.ariaLabel === '版本管理').props.onChange('definition');
+  await ui.settle();
+  ui.nodes().find(node => node.type?.name === 'CloudAgentVersions').props.onCloudRollback({
+    agentId: targetB.cloudAgentId, targetVersionId: 'v1',
+  });
+  await ui.settle();
+  ui.changeTab('overview');
+  await ui.settle();
+  const poll = async () => {
+    t.mock.timers.tick(5000);
+    await new Promise(resolve => setImmediate(resolve));
+    await ui.settle();
+  };
+  for (const version of ['v2', null]) {
+    observed = version;
+    await poll();
+    assert.ok(ui.text('云端发布中'));
+    assert.equal(ui.text('部署版本 r3 · 只读'), false);
+    assert.equal(ui.button('对话 · 云端 Agent').props.disabled, true);
+  }
+  observed = 'v1';
+  await poll();
+  assert.ok(ui.text('部署版本 r2 · 只读'));
+  assert.equal(ui.button('对话 · 云端 Agent').props.disabled, false);
+  const settled = reads;
+  await poll();
+  assert.equal(reads, settled);
+});
+
 test('the header Pod log shortcut is gone while the cloud-run log view stays reachable (#23621/#23859)', async () => {
   const agent = { ...cloud(targetB), managedRuntime: true };
   const ui = harness(local, async () => ({ localAgent: local, cloudAgent: agent, cloudStatus: 'available', deployments: [] }), {},

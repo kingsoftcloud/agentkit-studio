@@ -172,6 +172,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const [tab, setTab] = useState(initialTabs.find(item => item.id === initialTab)?.id || initialTabs[0].id);
     const [versionTab, setVersionTab] = useState('history');
     const [release, setRelease] = useState(null);
+    const [rollback, setRollback] = useState(null);
     const [turnsAgent, setTurnsAgent] = useState(null);
     const [runTab, setRunTab] = useState(runTabs[0].id);
     const [localRunTab, setLocalRunTab] = useState('observe');
@@ -238,17 +239,26 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const target = verified ? targets.find(item => item.id === detail?.selectedDeploymentId) : null;
     const cloud = verified && detail?.cloudStatus === 'available' ? detail.cloudAgent : null;
     const cloudId = agentId(cloud);
+    const observedVersionId = cloud?.deployment?.observedVersionId;
     const versionChanged = servingVersionChanged(target, cloud);
-    const frozen = verified && !versionChanged ? detail?.frozenAgent : null;
     const snapshot = cached ? request.value : null;
     const displayLocal = snapshot?.localAgent || local;
     const displayCloud = snapshot?.cloudAgent || cloud;
     const displayTarget = snapshot?.deployments?.find(item => item.id === snapshot.selectedDeploymentId) || target;
-    const displayFrozen = servingVersionChanged(displayTarget, displayCloud) ? null : snapshot?.frozenAgent || frozen;
     const displayedDeployments = displayTarget ? [displayTarget] : (snapshot || detail)?.deployments || [];
     const displayedCloudStatus = snapshot?.cloudStatus || (verified ? detail?.cloudStatus : 'unknown');
-    const cloudState = agentPublicationStatus({ cloudAgent: displayCloud, deployments: displayedDeployments, cloudStatus: displayedCloudStatus,
+    const reportedState = agentPublicationStatus({ cloudAgent: displayCloud, deployments: displayedDeployments, cloudStatus: displayedCloudStatus,
       publicationFailed: (snapshot || detail)?.publicationFailed });
+    // RollbackVersion can return before the deployment starts switching. A
+    // RUNNING instance with the old (or no) observed version is not confirmation.
+    const awaitingRollback = rollback?.selection === selection && (!cloudId || rollback.agentId === cloudId)
+      && observedVersionId !== rollback.targetVersionId && (!observedVersionId || observedVersionId === rollback.from)
+      && !['failed', 'deleting'].includes(reportedState) && displayedCloudStatus !== 'not-linked';
+    useEffect(() => {
+      if (rollback && !awaitingRollback) setRollback(null);
+    }, [rollback, awaitingRollback]);
+    const cloudState = awaitingRollback ? 'publishing' : reportedState;
+    const displayFrozen = awaitingRollback || servingVersionChanged(displayTarget, displayCloud) ? null : (snapshot || detail)?.frozenAgent;
     const localState = localPublicationStatus(displayLocal, displayedDeployments, displayedCloudStatus, displayCloud);
     const missingDraft = view === 'local' && verified && !local && Boolean(cloud);
     const draftHint = localState === 'changed' ? ['本地有未发布变更', 'warn']
@@ -273,12 +283,11 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const targetId = target?.id;
     const watchKey = deploymentWatchKey(targets);
     const pendingManagedRollout = target?.deploymentType === 'ManagedRuntime' && !['READY', 'AVAILABLE_UPDATING'].includes(target.state);
-    const observedVersionId = cloud?.deployment?.observedVersionId;
     const cloudOnlyKsxc = view === 'local' && runtime === 'ksxc' && ksxcUsesCloudAuth(displayLocal?.spec?.runtime?.authMode);
     const canChat = verified && (view === 'local' ? localId && !cloudOnlyKsxc : cloudId && !pendingManagedRollout && !versionChanged && !publishing && cloud?.deployment?.available !== false);
-    const watchCloud = Boolean(verified && cloud && publishing);
+    const watchCloud = awaitingRollback || Boolean(verified && cloud && publishing);
     useEffect(() => {
-      if (!visible || !verified || !hostRemote.refreshDeployment) return;
+      if (!visible || (!verified && !watchCloud) || !hostRemote.refreshDeployment) return;
       return followDeployments(watchKey, { refresh: hostRemote.refreshDeployment, document: window?.document,
         watchCloud, reload: () => { if (!readingDetail.current) setBackgroundRead(value => value + 1); } });
     }, [visible, verified, watchKey, watchCloud, selection]);
@@ -449,6 +458,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     };
     const onCloudRollback = result => {
       if (result?.agentId && result.agentId !== cloudId) return;
+      if (result?.targetVersionId) setRollback({ selection, agentId: cloudId, from: observedVersionId, targetVersionId: result.targetVersionId });
       setRelease(null);
       setActionError('');
       setRetry(value => value + 1);
