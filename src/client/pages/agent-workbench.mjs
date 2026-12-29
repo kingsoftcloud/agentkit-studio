@@ -249,14 +249,20 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const displayedCloudStatus = snapshot?.cloudStatus || (verified ? detail?.cloudStatus : 'unknown');
     const reportedState = agentPublicationStatus({ cloudAgent: displayCloud, deployments: displayedDeployments, cloudStatus: displayedCloudStatus,
       publicationFailed: (snapshot || detail)?.publicationFailed });
-    // RollbackVersion can return before the deployment starts switching. A
-    // RUNNING instance with the old (or no) observed version is not confirmation.
-    const awaitingRollback = rollback?.selection === selection && (!cloudId || rollback.agentId === cloudId)
-      && observedVersionId !== rollback.targetVersionId && (!observedVersionId || observedVersionId === rollback.from)
-      && !['failed', 'deleting'].includes(reportedState) && displayedCloudStatus !== 'not-linked';
+    // A previous publication failure is history. Only a failure of this target
+    // or the instance itself ends an accepted rollback before it starts serving.
+    const trackingRollback = rollback?.selection === selection && (!cloudId || rollback.agentId === cloudId);
+    const rollbackFailed = trackingRollback && (cloud?.deployment?.failedVersionId === rollback.targetVersionId
+      || cloud?.deployment?.state === 'FAILED' || cloud?.metadata?.status === 'FAILED');
+    // The platform summary can advance before the full receipt is verified.
+    const verifyingHistory = versionChanged && target.state === 'READY' && target.deploymentType === 'ManagedRuntime'
+      && target.versions?.some(item => item.platformVersionId === observedVersionId);
+    const awaitingRollback = trackingRollback && !rollbackFailed && reportedState !== 'deleting' && displayedCloudStatus !== 'not-linked'
+      && (!observedVersionId || observedVersionId === rollback.from || (observedVersionId === rollback.targetVersionId && verifyingHistory));
     useEffect(() => {
+      if (rollbackFailed) setActionError('云端回滚失败，请检查目标版本的实例状态和启动日志。');
       if (rollback && !awaitingRollback) setRollback(null);
-    }, [rollback, awaitingRollback]);
+    }, [rollback, awaitingRollback, rollbackFailed]);
     const cloudState = awaitingRollback ? 'publishing' : reportedState;
     const displayFrozen = awaitingRollback || servingVersionChanged(displayTarget, displayCloud) ? null : (snapshot || detail)?.frozenAgent;
     const localState = localPublicationStatus(displayLocal, displayedDeployments, displayedCloudStatus, displayCloud);

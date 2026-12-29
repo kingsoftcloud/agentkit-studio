@@ -133,6 +133,10 @@ function normalizeAgent(item = {}) {
   const state = item.DeploymentState;
   const observedVersionId = state?.Ready === true && state.DesiredVersionId === state.ObservedVersionId
     && typeof state.ObservedVersionId === 'string' ? state.ObservedVersionId : null;
+  // A failed switch may leave the previous version RUNNING. Only attribute
+  // that failure to the desired version; keep the raw platform error private.
+  const failedVersionId = state?.Ready === false && state.Phase === 'FAILED' && typeof state.DesiredVersionId === 'string'
+    ? state.DesiredVersionId : undefined;
   const systemPrompt = item.SystemPrompt ?? item.systemPrompt ?? deployment.SystemPrompt ?? deployment.systemPrompt;
   const spec = { runtime: { type: runtimeType }, bindings: { plugins } };
   const model = item.ModelConfig?.Model ?? deployment.ModelConfig?.Model;
@@ -146,7 +150,8 @@ function normalizeAgent(item = {}) {
     framework: basic.Framework || basic.framework || item.Framework || item.framework,
     region: basic.Region || basic.region || item.Region || item.region,
     metadata: { ...metadata, local: false }, spec,
-    deployment: { ...deployment, ...(managedRuntime ? { state: status, available, observedVersionId } : {}) }, builds: Array.isArray(item.Builds || item.builds) ? (item.Builds || item.builds) : [],
+    deployment: { ...deployment, ...(managedRuntime ? { state: status, available, observedVersionId, failedVersionId } : {}) },
+    builds: Array.isArray(item.Builds || item.builds) ? (item.Builds || item.builds) : [],
     ...(item.Network ? { network: { publicAccess: item.Network.EnablePublicAccess, vpcAccess: item.Network.EnableVpcAccess,
       vpcName: item.Network.VpcName, subnetName: item.Network.SubnetName } } : {}),
     managedRuntime,
