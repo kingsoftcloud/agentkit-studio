@@ -13,7 +13,7 @@ const byId = (items, id) => items.find(item => item.id === id);
 const active = (state, p, m) => state.current?.provider === p.route && (!m || state.current.model === m.id);
 const disabled = (state, p, m) => state.registry?.user?.disabled?.[p.route]?.includes(m.id) || false;
 
-export function createModelsPage({ React, Menu, Switch, SecretInput, KsxcSettings, settingsIcons: icons }, editor, window, ksxc) {
+export function createModelsPage({ React, Menu, Switch, SecretInput, KsxcSettings, settingsIcons: icons, showError }, editor, window, ksxc) {
   const { createElement: h, useState, useEffect } = React;
   const icon = (name, size = 15) => h(icons['Icon' + name + 'OutlineRegular'], { size, 'aria-hidden': true });
   const withIcon = (name, text) => h(React.Fragment, null, icon(name), text);
@@ -216,7 +216,9 @@ export function createModelsPage({ React, Menu, Switch, SecretInput, KsxcSetting
 
   return function ModelsPage() {
     const ksxcVisible = React.useSyncExternalStore(ksxc.subscribe, ksxc.getSnapshot);
-    const [state, setState] = useState();
+    const [local, setLocal] = useState(editor.snapshot);
+    const [catalog, setCatalog] = useState();
+    const state = local && catalog?.local === local ? catalog.value : local;
     const [tab, switchTab] = useState('models');
     const [route, filter] = useState('');
     const [draft, edit] = useState();
@@ -229,18 +231,26 @@ export function createModelsPage({ React, Menu, Switch, SecretInput, KsxcSetting
       if (!ksxcVisible && draft?.mode === 'ksxc') edit(undefined);
     }, [ksxcVisible, draft?.mode]);
     useEffect(() => {
-      // Re-read only the enterprise group after login, disconnect or network
-      // changes. Draft API settings on other providers must stay untouched.
+      if (!local) return;
+      // A login, a save or a remount can supersede a slow catalog request.
+      // Never replace an open form or its revision with a background result.
       let generation = 0;
-      const unsubscribe = ksxc.subscribe(async () => {
+      const load = async (refresh = false) => {
         const current = ++generation;
-        const models = ksxc.getSnapshot() ? await editor.readKsxcModels().catch(() => []) : [];
+        const visible = ksxc.getSnapshot();
+        if (!visible) filter(previous => previous === 'ksxc' ? '' : previous);
+        const value = await editor.readCatalog(local, visible, refresh).catch(() => null);
         if (generation !== current) return;
-        setState(previous => previous && { ...previous, ksxcModels: models });
-        if (!models.length) filter(previous => previous === 'ksxc' ? '' : previous);
+        setCatalog({ local, value: value || local, error: !value });
+        if (!value?.ksxcModels?.length) filter(previous => previous === 'ksxc' ? '' : previous);
+      };
+      const unsubscribe = ksxc.subscribe(() => {
+        setCatalog(undefined);
+        void load(true);
       });
+      void load();
       return () => { generation++; unsubscribe(); };
-    }, []);
+    }, [local]);
     async function run(label, task, success) {
       if (pending.current) return;
       const controller = new AbortController();
@@ -251,7 +261,10 @@ export function createModelsPage({ React, Menu, Switch, SecretInput, KsxcSetting
         await task(controller.signal);
         if (success) notify({ message: success });
       } catch (error) {
-        if (!controller.signal.aborted) notify({ error: true, message: error.message });
+        if (!controller.signal.aborted) {
+          notify({ error: true, message: error.message });
+          showError?.(error.message);
+        }
       } finally {
         if (pending.current === controller) {
           pending.current = null;
@@ -259,24 +272,53 @@ export function createModelsPage({ React, Menu, Switch, SecretInput, KsxcSetting
         }
       }
     }
-    const refresh = () => run('加载中…', async () => setState(await editor.read()));
+    const refresh = () => run('加载中…', async signal => {
+      const next = await editor.read();
+      if (!signal.aborted) setLocal(next);
+    });
     useEffect(() => {
-      refresh();
-      return () => { pending.current?.abort(); pending.current = null; };
+      let active = true;
+      if (!local) void refresh();
+      else void editor.read().then(next => {
+        if (active) setLocal(next);
+      }, () => {
+        if (active && !pending.current) notify({ error: true, message: '未能刷新模型设置，请重新加载' });
+      });
+      const reset = () => {
+        active = false;
+        pending.current?.abort();
+        pending.current = null;
+        show();
+        setLocal(undefined);
+        setCatalog(undefined);
+        filter('');
+        // The Host resets its settings mirror after dispatching this event.
+        queueMicrotask(refresh);
+      };
+      window.addEventListener('agentkit-studio:connection-reset', reset);
+      return () => {
+        active = false;
+        window.removeEventListener('agentkit-studio:connection-reset', reset);
+        pending.current?.abort();
+        pending.current = null;
+      };
     }, []);
     function show(form) {
-      edit(form);
+      edit(form && { ...form, state });
       open('');
       ask(null);
       notify(null);
     }
     function commit(task, saving) {
       run(saving ? '正在保存…' : '正在更新…', async signal => {
+        editor.invalidate();
         await task(signal);
         if (signal.aborted) return;
         show();
+        editor.invalidate();
         const next = await editor.read();
-        setState(next);
+        if (signal.aborted) return;
+        setLocal(next);
         if (saving || !next.providers.find(p => p.route === route)) filter('');
         window.dispatchEvent(new window.CustomEvent('agentkit-studio:model-credential-changed'));
       }, saving ? '已保存' : undefined);
@@ -371,7 +413,7 @@ export function createModelsPage({ React, Menu, Switch, SecretInput, KsxcSetting
           h('div', { className: 'ak-line ak-header' },
             button(withIcon('ChevronLeft', '返回'), () => show(), 'ak-back'), h('h2', null, 'KSXC')),
           h('div', { className: 'ak-form-body' }, h(KsxcSettings)))
-          : draft ? h(Form, { draft, state, run, commit, busy, feedback, cancel: () => show() })
+          : draft ? h(Form, { draft, state: draft.state, run, commit, busy, feedback, cancel: () => show() })
           : h(React.Fragment, null,
             h('div', { className: 'ak-line ak-header' },
               ...[['models', '模型'], ['providers', '提供商']].map(([key, label]) => button(label, () => {
@@ -385,12 +427,15 @@ export function createModelsPage({ React, Menu, Switch, SecretInput, KsxcSetting
                 [['', '全部提供商'], ...sources.map(p => [p.route, p.displayName])]), space(), hint(rows.length + ' 个模型')),
             h('div', { className: 'ak-list' }, viewingProviders && ksxcVisible && ksxcRow(),
               viewingProviders ? providers.map(providerRow) : rows.map(modelRow)),
-            !viewingProviders && !rows.length && h('div', { className: 'ak-empty' },
+            catalog?.local === local && catalog?.error && h('div', { className: 'ak-feedback', role: 'status' },
+              '暂时无法获取运行时模型', button('重试', refresh, 'ak-link')),
+            !viewingProviders && !rows.length && (catalog?.local !== local ? hint('正在获取运行时模型…')
+              : !catalog.error && h('div', { className: 'ak-empty' },
               icon('Database', 30), h('strong', null, '还没有模型'), hint('选择已有提供商或接入自己的模型服务。'),
-              button('添加模型', addModel)),
+              button('添加模型', addModel))),
             !confirm && button('重新打开配置向导', () => window.dispatchEvent(new window.CustomEvent('agentkit-studio:credential-onboarding')), 'ak-guide'),
             confirm && h('div', { role: 'alertdialog', className: 'ak-confirm' }, confirm.message,
-              line(button('取消', () => ask(null)), button('确认', () => commit(confirm.task), 'ak-danger'))))),
+              line(button('取消', () => ask(null)), button('确认', () => commit(confirm.task), 'ak-primary'))))),
       !state && busy && hint(busy),
       !draft && feedback);
   };

@@ -758,10 +758,6 @@ export default String.raw`
   box-shadow: var(--ms-focus-ring);
 }
 
-[data-studio-model-settings] .ms-btn[data-variant="danger"] {
-  color: var(--ms-danger);
-}
-
 /* Advanced disclosure */
 [data-studio-model-settings] .ms-advanced {
   min-width: 0;

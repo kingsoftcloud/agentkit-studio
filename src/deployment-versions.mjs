@@ -5,6 +5,15 @@ import { portableError, sha256 } from './portable-resources.mjs';
 
 export { pendingRollout } from './agent-workbench-status.mjs';
 
+// Managed DSH revokes access at acceptance and cleans up asynchronously.
+// A negative or unrelated receipt is never proof that this Agent was deleted.
+export function deletionState(receipt, agentId) {
+  if (!receipt || receipt.Accepted === false || (receipt.AgentId != null && receipt.AgentId !== agentId)) return;
+  if (receipt.AgentId === agentId && receipt.Accepted === true && receipt.Status === 'DELETING'
+    && receipt.Deleted === false && receipt.deleted !== true) return 'DELETING';
+  if (receipt.Deleted !== false && receipt.deleted !== false && (receipt.Deleted === true || receipt.deleted === true)) return 'DELETED';
+}
+
 /**
  * Whether a cloud call failed because the Agent no longer exists.
  *

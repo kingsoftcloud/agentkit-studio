@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { createHeaderAction } from '../components/header-action.mjs';
 import { expertPortrait } from '../components/template-symbols.mjs';
 import { glyph } from '../components/library-detail.mjs';
@@ -115,7 +116,7 @@ export function createPersonalDirectory({ ui, hostRemote, actions, window }) {
       pending.current = true;
       setActionError(''); setChat(id);
       try { await actions.bindAgent({ agentId: id, throwOnError: true }); }
-      catch (reason) { setActionError(reason.message || '暂时无法打开对话'); }
+      catch (reason) { reportFailure(ui.showError, setActionError, reason.message || '暂时无法打开对话'); }
       finally { pending.current = false; setChat(''); }
     }
 
@@ -139,7 +140,7 @@ export function createPersonalDirectory({ ui, hostRemote, actions, window }) {
             : Number.isFinite(updated) ? '最近更新于 ' + new Date(updated).toLocaleDateString() : '本地专家'),
           h('div', { className: 'ak-person-actions' },
             h(PersonalMenu, { name, onOpen: () => onOpen(agent), onEdit: () => onEdit(agent),
-              onRemove: () => onDeleteExpert(id), onError: setActionError }),
+              onRemove: () => onDeleteExpert(id), onError: message => reportFailure(ui.showError, setActionError, message) }),
             !ui.agentPresetsUnavailable && h('button', { onClick: () => openChat(id), disabled: !!chat }, glyph(h, 'chat', 15), chat === id ? '正在打开…' : '开始对话')));
       })),
       !loading && !error && data?.total > 24 && h('nav', { className: 'ak-people-pager', 'aria-label': '我的专家分页' },

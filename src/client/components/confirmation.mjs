@@ -72,19 +72,19 @@ export function createConfirmation({ document = globalThis.document } = {}) {
         card.append(selection);
       }
       const actions = document.createElement('div');
-      actions.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px';
+      actions.className = 'ak-confirm-actions';
       const cancel = document.createElement('button');
       cancel.type = 'button';
       cancel.textContent = options.cancelLabel || '取消';
-      cancel.style.cssText = 'font:inherit;cursor:pointer;height:36px;padding:0 14px;border-radius:var(--dsw-radius-md,12px);border:.5px solid var(--dsw-alias-border-l3,#d4d4d4);background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0d0d0d)';
+      cancel.className = 'af-btn';
       const confirm = document.createElement('button');
       confirm.type = 'button';
       confirm.textContent = options.confirmLabel || '确定';
       confirm.autofocus = !selection;
       confirm.disabled = Boolean(selection);
-      const danger = options.danger === true;
-      confirm.setAttribute('data-confirmation-variant', danger ? 'danger' : 'primary');
-      confirm.style.cssText = 'font:inherit;cursor:pointer;height:36px;padding:0 14px;border-radius:var(--dsw-radius-md,12px);border:.5px solid transparent;color:' + (danger ? 'var(--dsw-static-neutral-00,#fff)' : 'var(--dsw-alias-label-primary-foreground,#fff)') + ';background:' + (danger ? 'var(--dsw-alias-state-danger-primary,#c2402a)' : 'var(--dsw-alias-button-primary-fill,#0b0b0d)');
+      confirm.className = 'af-btn';
+      confirm.setAttribute('data-variant', 'primary');
+      confirm.setAttribute('data-confirmation-variant', options.danger === true ? 'danger' : 'primary');
       let settled = false;
       const settle = value => { if (settled) return; settled = true; pending.delete(cancelPending); overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
       const cancelPending = () => settle(false);

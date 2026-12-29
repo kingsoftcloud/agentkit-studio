@@ -1,3 +1,4 @@
+import { reportFailure } from './action-error.mjs';
 import { externalLink } from './external-link.mjs';
 import { createFormKit } from './form-kit.mjs';
 import { beginCloudWpsLogin, pollCloudWpsLogin } from './ksxc-wps-login.mjs';
@@ -16,7 +17,7 @@ export function ksxcCredentialFields({ h, Field, Input, values, onChange, disabl
       ? h('small', null, 'AgentEngine 将通过 HTTP 向该企业网关发送 Token。请核对网关地址。') : null);
 }
 
-export function createKsxcCloudAuthForm({ React, hostRemote }) {
+export function createKsxcCloudAuthForm({ React, showError, hostRemote }) {
   const { createElement: h, useEffect, useState } = React;
   const { Section, Field, Select, Input, Button, Note } = createFormKit({ React });
   return function KsxcCloudAuthForm({ agentId }) {
@@ -51,7 +52,7 @@ export function createKsxcCloudAuthForm({ React, hostRemote }) {
         close();
         setNotice('KSXC 认证更新已提交，请等待云端实例就绪。');
       } catch (reason) {
-        setError(reason?.message || 'KSXC 认证更新失败。');
+        reportFailure(showError, setError, reason?.message || 'KSXC 认证更新失败。');
         if (reason?.code === 'KSXC_AUTH_VERSION_CHANGED') { setStatus(null); setRevision(value => value + 1); }
       } finally { setBusy(false); }
     };
@@ -67,9 +68,9 @@ export function createKsxcCloudAuthForm({ React, hostRemote }) {
         if (signal?.aborted) return;
         if (linked && allowLogin && reason?.code === 'KSXC_WPS_CONNECTION_REQUIRED' && hostRemote.ksxcCloudLogin && hostRemote.ksxcCloudLoginResult) {
           try { setWpsLogin({ ...(await beginCloudWpsLogin(hostRemote)), versionId }); return; }
-          catch (error) { setError(error?.message || '无法打开 WPS 授权页。'); return; }
+          catch (error) { reportFailure(showError, setError, error?.message || '无法打开 WPS 授权页。'); return; }
         }
-        setError(reason?.message || '更新此 Agent 的 WPS 授权失败。');
+        reportFailure(showError, setError, reason?.message || '更新此 Agent 的 WPS 授权失败。');
         if (reason?.code === 'KSXC_AUTH_VERSION_CHANGED') { setStatus(null); setRevision(value => value + 1); }
       } finally { setBusy(false); }
     };
@@ -86,7 +87,7 @@ export function createKsxcCloudAuthForm({ React, hostRemote }) {
           if (!controller.signal.aborted) setWpsLogin(null);
         } catch (reason) {
           if (controller.signal.aborted) return;
-          setError(reason?.message || '无法读取 WPS 授权结果。');
+          reportFailure(showError, setError, reason?.message || '无法读取 WPS 授权结果。');
           setWpsLogin(null);
         }
       };

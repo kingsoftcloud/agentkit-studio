@@ -70,6 +70,75 @@ const original = { baseURL: legacy.baseUrl, api: 'openai-completions', apiKeyEnv
 const namespaces = providers => [{ ns: 'llm-pi-ai', user: { providers }, value: { providers: { [route]: { baseURL: 'http://localhost:1' } } } },
   { ns: 'agent-default-model', value: { provider: route, model: 'chat' } }];
 
+test('model settings are editable before runtime discovery and never import a runtime proxy over local settings', async () => {
+  const ok = value => ({ ok: true, value });
+  const docs = namespaces({ [route]: original });
+  const catalog = Promise.withResolvers();
+  let reads = 0;
+  const editor = createModelEditor({ remote: {
+    settings: { describe: async () => ok({ namespaces: docs }) },
+    llm: { listConfigurableProviders: async () => ok([]) },
+    credentials: { describe: async () => ok({ [original.apiKeyEnv]: { configured: true } }) },
+    models: { catalog: () => { reads++; return catalog.promise; } },
+  } });
+  const local = await editor.read();
+  assert.equal((await editor.readCatalog(local, false)).providers[0].credential.configured, true);
+  assert.equal(reads, 0);
+  docs[0].user.providers.native = { apiKeyEnv: 'NATIVE_KEY' };
+  const next = await editor.read();
+  const pending = editor.readCatalog(next, true);
+  assert.equal(reads, 1);
+  assert.equal(next.providers[0].baseURL, original.baseURL);
+  assert.equal(next.current.model, 'chat');
+  catalog.resolve(ok({ default: { provider: route, model: 'old' }, groups: [
+    { id: route, models: [{ id: 'old' }] }, { id: 'native', models: [{ id: 'n' }] }, { id: 'ksxc', models: [{ id: 'k' }] },
+  ] }));
+  const result = await pending;
+  assert.equal(result.current.model, 'chat');
+  assert.deepEqual(result.providers.map(p => p.models[0].id), ['chat', 'n']);
+  assert.deepEqual(result.ksxcModels, [{ id: 'k' }]);
+  assert.deepEqual(next.providers[1].models, []);
+  assert.deepEqual((await editor.readCatalog(next, false)).ksxcModels, []);
+});
+
+test('settings share an in-flight read and discard late results after changing Host', async () => {
+  const ok = value => ({ ok: true, value });
+  const first = Promise.withResolvers();
+  let calls = 0;
+  const editor = createModelEditor({ remote: {
+    settings: { describe: () => ++calls === 1 ? first.promise : ok({ namespaces: namespaces({}) }) },
+    llm: { listConfigurableProviders: async () => ok([]) },
+    credentials: { describe: async () => ok({}) },
+  } });
+  const warming = editor.read();
+  const opening = editor.read();
+  assert.equal(calls, 1);
+  editor.invalidate();
+  const next = await editor.read();
+  assert.deepEqual(next.providers, []);
+  first.resolve(ok({ namespaces: namespaces({ [route]: original }) }));
+  await Promise.all([warming, opening].map(read => assert.rejects(read, /配置已经变更/)));
+  assert.equal(editor.snapshot(), next);
+  editor.invalidate();
+  assert.equal(editor.snapshot(), undefined);
+});
+
+test('a failed runtime directory retries without exposing the previous account’s cached models', async () => {
+  const local = { providers: [] };
+  let attempts = 0;
+  const snapshot = { status: 'error', value: { groups: [{ id: 'ksxc', models: [{ id: 'old' }] }] } };
+  const editor = createModelEditor({ directories: () => ({
+    catalogState: { getSnapshot: () => snapshot },
+    readCatalog: async () => snapshot,
+    refreshCatalog: async () => {
+      if (++attempts === 2) Object.assign(snapshot, { status: 'ready', value: { groups: [] } });
+    },
+  }) });
+  await assert.rejects(editor.readCatalog(local, true), /运行时模型/);
+  assert.deepEqual((await editor.readCatalog(local, true)).ksxcModels, []);
+  assert.equal(attempts, 2);
+});
+
 test('Studio allows only the offline pi-ai catalog on the native discovery surface', async t => {
   let invoke;
   const ctx = new Context();

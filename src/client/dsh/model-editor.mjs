@@ -45,16 +45,16 @@ export function newProvider() {
 
 // A session edits exactly one provider. The value projected by the Host may
 // contain a temporary inference proxy, so editable addresses come from disk.
-export function createModelEditor({ remote, hostRemote }) {
+export function createModelEditor({ remote, hostRemote, directories }) {
   const documents = async () => {
     const result = valueOf(await remote.settings.describe());
     return Object.fromEntries(result.namespaces.map(entry => [entry.ns, entry]));
   };
   const mutate = async (entry, ops) => valueOf(await remote.settings.mutate(entry.ns, ops, entry.revision));
-  const enterpriseModels = catalog => catalog.value?.groups.find(group => group.id === 'ksxc')?.models || [];
-  const readKsxcModels = async () => enterpriseModels(await remote.models.catalog());
-  async function read() {
-    const [docs, directory, catalog] = await Promise.all([documents(), remote.llm.listConfigurableProviders(), remote.models.catalog()]);
+  // DSH builds its catalog by awaiting every runtime, including remote ones.
+  // Local settings and credentials are sufficient to edit configured providers.
+  async function readLocal() {
+    const [docs, directory] = await Promise.all([documents(), remote.llm.listConfigurableProviders()]);
     const ns = docs[NS];
     if (!ns) throw new Error('当前 Host 尚未加载模型提供商');
     const entries = valueOf(directory);
@@ -69,10 +69,9 @@ export function createModelEditor({ remote, hostRemote }) {
       const known = choices.find(choice => choice.provider === route);
       const baseURL = item.baseURL || known?.defaultBaseURL;
       const apiKeyEnv = item.apiKeyEnv;
-      const installed = catalog.value?.groups.find(group => group.id === route);
       providers.push({ route, displayName: item.displayName || known?.displayName || route, apiKeyEnv,
         headerAuth: hasConfiguredAuthentication(item.headers),
-        api: item.api, baseURL, models: item.models || installed?.models || [], needsKey: movedPreset && !item.apiKeyEnv,
+        api: item.api, baseURL, models: item.models || [], runtimeModels: !item.models, needsKey: movedPreset && !item.apiKeyEnv,
         managed: !item.baseURL || !item.models?.length || !['openai-completions', 'openai-responses', 'anthropic-messages'].includes(item.api) });
     }
     // Independent DSH adapters own a separate settings row. Use the
@@ -83,7 +82,7 @@ export function createModelEditor({ remote, hostRemote }) {
       const route = entry.provider;
       providers.push({ route, displayName: entry.displayName || route, managed: true, owner,
         baseURL: owner.value.baseURL || entry.defaultBaseURL, apiKeyEnv: owner.value.apiKeyEnv,
-        models: catalog.value?.groups.find(group => group.id === route)?.models || [] });
+        models: [], runtimeModels: true });
     }
     const refs = [...new Set(providers.map(p => p.apiKeyEnv).filter(Boolean))];
     const keys = {};
@@ -99,9 +98,34 @@ export function createModelEditor({ remote, hostRemote }) {
       }
     }
     const visible = providers.filter(p => ![ROUTEMIND_PROVIDER, HARNESS_SERVICE_MODEL_PROVIDER].includes(p.route));
-    return { ns, defaults: docs[DEFAULT], registry: docs[REGISTRY], providers: visible, ksxcModels: enterpriseModels(catalog),
-      current: catalog.value?.default ?? docs[DEFAULT]?.value,
+    return { ns, defaults: docs[DEFAULT], registry: docs[REGISTRY], providers: visible, current: docs[DEFAULT]?.value,
       choices: choices.filter(c => Object.hasOwn(templates, c.provider)).map(c => ({ ...c, api: templates[c.provider] })) };
+  }
+  // Keep only the redacted view for this Host. A completed read from a
+  // previous connection or before a write cannot repopulate the snapshot.
+  let snapshot, pending;
+  function invalidate() { snapshot = pending = undefined; }
+  function read() {
+    if (pending) return pending;
+    const request = readLocal().then(next => {
+      if (pending !== request) throw new Error(stale);
+      snapshot = next;
+      return next;
+    }).finally(() => { if (pending === request) pending = undefined; });
+    pending = request;
+    return request;
+  }
+  async function readCatalog(local, includeKsxc, refresh = false) {
+    if (!includeKsxc && !local.providers.some(p => p.runtimeModels && !p.seedOnly)) return local;
+    const shared = directories?.();
+    // readCatalog joins an in-flight request but also replays the last failure.
+    if (shared && (refresh || shared.catalogState.getSnapshot().status === 'error')) await shared.refreshCatalog();
+    const result = shared && await shared.readCatalog();
+    const catalog = shared ? result.value : valueOf(await remote.models.catalog());
+    if (result?.status === 'error' || !catalog) throw new Error('暂时无法获取运行时模型');
+    const models = route => catalog.groups.find(group => group.id === route)?.models || [];
+    return { ...local, current: local.current ?? catalog.default, ksxcModels: includeKsxc ? models('ksxc') : [],
+      providers: local.providers.map(p => p.runtimeModels && !p.seedOnly ? { ...p, models: models(p.route) } : p) };
   }
   function target(state, profile, key) {
     const old = state.providers.find(item => item.route === profile.route);
@@ -192,5 +216,5 @@ export function createModelEditor({ remote, hostRemote }) {
     if (profile.sharedKey || profile.credential?.source !== 'file') throw new Error('只能清除本机独占的密钥');
     valueOf(await remote.credentials.unset(profile.apiKeyEnv));
   }
-  return { read, readKsxcModels, discover, check, save, remove, clearKey, select, toggle };
+  return { read, snapshot: () => snapshot, invalidate, readCatalog, discover, check, save, remove, clearKey, select, toggle };
 }

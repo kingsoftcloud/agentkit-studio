@@ -99,7 +99,7 @@ export function createApplyProbeLevels({ patchProfile, selectedIndex, setMessage
 
 /** Always-visible remove button, disabled with an explanation on the last enabled model. */
 export function renderRemoveButton(h, { lastEnabled, onClick }) {
-  return h('button', { type: 'button', 'data-size': 'sm', 'data-variant': 'danger', className: 'ms-btn',
+  return h('button', { type: 'button', 'data-size': 'sm', className: 'ms-btn',
     disabled: lastEnabled, title: lastEnabled ? '请先添加或启用另一个模型，再移除当前模型' : undefined,
     onClick }, '移除');
 }

@@ -57,10 +57,34 @@ export function deploymentRoleError(status, envelope, gatewayCode) {
 
 export const deploymentRejections = Object.freeze(Object.assign(Object.create(null), {
   AGENT_LIFECYCLE_BUSY: '实例正在执行其他操作，请等待操作完成后刷新。',
+  DEPLOYMENT_DELETE_BUSY: '暂时无法删除，实例还有操作在进行。请等操作完成后再试。',
+  DEPLOYMENT_DELETE_REJECTED: '云端拒绝了删除请求，请刷新实例状态并核对关联组件。若仍失败，请联系管理员。',
   DEPLOYMENT_INPUT_REJECTED: '云端拒绝了发布参数，请检查实例配置后重新发布。',
   DEPLOYMENT_DESCRIPTION_REJECTED: '云端未接受运行清单中的描述，原发布未生效。请检查描述后重新发布。',
   MANAGED_MANIFEST_INVALID: '云端拒绝了托管运行清单，请检查智能体配置后重新发布。',
 }));
+
+// Only a rejection for this write may release its local claim. A target or
+// an acceptance receipt must be reconciled, even on an error response.
+export function deploymentRejectionCode(name, status, envelope, payload, gatewayCode) {
+  const data = envelope.Data;
+  if (!['CreateAgentProduct', 'UpdateAgent', 'DeleteAgent'].includes(name)
+    || data?.AgentId || data?.TargetVersionId || data?.InstanceId
+    || (envelope.Action && envelope.Action !== name) || Number(envelope.Code) !== status) return null;
+  const deleting = name === 'DeleteAgent';
+  if (deleting && (envelope.Action !== name || data?.Accepted || data?.Deleted || data?.Status === 'DELETING')) return null;
+  const reason = data?.Error?.Code;
+  if (status === 409 && reason === 'AGENT_LIFECYCLE_BUSY')
+    return deleting ? 'DEPLOYMENT_DELETE_BUSY' : 'AGENT_LIFECYCLE_BUSY';
+  if (![400, 422].includes(status) || envelope.Action !== name) return null;
+  const invalid = ['INVALID_PARAMETER', 'INVALID_ARGUMENT', 'VALIDATION_ERROR'].includes(reason);
+  if (deleting) return data == null || invalid ? 'DEPLOYMENT_DELETE_REJECTED' : null;
+  if (payload.DeploymentType === 'ManagedRuntime') {
+    if (envelope.Message === 'MANAGED_MANIFEST_INVALID: invalid description') return 'DEPLOYMENT_DESCRIPTION_REJECTED';
+    if ((reason ?? envelope.ReasonCode ?? gatewayCode) === 'MANAGED_MANIFEST_INVALID') return 'MANAGED_MANIFEST_INVALID';
+  }
+  return invalid ? 'DEPLOYMENT_INPUT_REJECTED' : null;
+}
 
 export function deploymentGatewayError(code, status) {
   if (status === 403 && code === 'AccessDenied') return 'DEPLOYMENT_PERMISSION_DENIED';

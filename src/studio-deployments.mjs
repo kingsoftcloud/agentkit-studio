@@ -17,7 +17,7 @@ import { isKingsoftModelEndpoint, normalizeModelEndpoint } from './model-endpoin
 import { isMaskedSecret } from './secret-mask.mjs';
 import { createDeploymentAgents } from './deployment-agents.mjs';
 import { currentDeployment, pendingRollout, publicDeployment as publicRecord, verifyDeploymentRemote, verifyDeploymentIdentity,
-  probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, observedReceiptVersion, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
+  probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, observedReceiptVersion, deletionState, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { createDeploymentRollouts } from './deployment-rollouts.mjs';
 import { createDeploymentVerification } from './deployment-verification.mjs';
 import { createCloudVersionRollback } from './cloud-version-rollback.mjs';
@@ -737,11 +737,22 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       }
       if (remote.Basic?.Status === 'UPDATING') throw portableError('DEPLOYMENT_DELETE_BUSY', '云端仍在更新，请待平台状态恢复后删除');
       if (!await store.claim(id, 'delete')) return refreshState(id);
-      await store.update(id, { state: 'DELETING' });
-      try { await client.forAgent(record.cloudAgentId).remove(); }
+      await store.update(id, { state: 'DELETING', failure: null });
+      try {
+        const result = await client.forAgent(record.cloudAgentId).remove();
+        if (!deletionState(result?.data ?? result, record.cloudAgentId))
+          throw portableError('DEPLOYMENT_DELETE_UNCONFIRMED', '云端尚未确认删除，请刷新核对。');
+      }
       catch (error) {
         // 404 here means the cloud agent is already gone; the local record is safe to drop.
         if (cloudAgentGone(error)) return publicRecord(await store.update(id, { state: 'DELETED', failure: null, lastCheckedAt: new Date().toISOString() }));
+        // Only a matching, explicit rejection permits another user-confirmed
+        // request. Keep the durable claim for timeouts and ambiguous replies.
+        if (error?.action === 'DeleteAgent' && ['DEPLOYMENT_DELETE_REJECTED', 'DEPLOYMENT_DELETE_BUSY'].includes(error.code)) {
+          await store.update(id, { state: record.state, failure: record.failure || null });
+          await store.releaseRejectedDelete(id);
+          throw portableError(error.code, deploymentRejections[error.code]);
+        }
         await store.update(id, { state: 'DELETE_UNKNOWN', failure: failure(error) });
       }
       return refreshState(id);

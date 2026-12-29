@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { parse } from 'yaml';
 import { readClientSource } from './helpers/client-source.mjs';
 import { mountStudio } from '../src/client/dsh/mount.mjs';
+import { createProductClient } from '../src/remote/control-client.mjs';
 import React from 'react';
 import * as ReactDOM from 'react-dom';
 import { compatibleHarnessUI, installTaskTimeline } from '../src/client/dsh/task-timeline.mjs';
@@ -87,7 +88,7 @@ test('Agent authoring reuses the native composer and starts a fresh session from
   assert.doesNotMatch(clientSource, /function ConversationalAgentCreatePage/);
 });
 
-test('parent Studio mounting preserves local composer services and never installs an assistant attachment entry', () => {
+function studioFixture() {
   const registered = [], injected = [], effects = [];
   const composer = Object.freeze({ name: 'parent-native-composer' });
   const commandUi = Object.freeze({ name: 'parent-native-commands' });
@@ -115,6 +116,44 @@ test('parent Studio mounting preserves local composer services and never install
     createDshModelBridge: () => ({}), writeConversationAgent: noop,
     window, CustomEvent: class {}, closed: () => true,
   };
+  return { ctx, app, registered, injected, effects, composer, commandUi, sessions, window, hostOrigin };
+}
+
+test('Studio synchronizes Host defaults and warms model settings before opening the modal, including after reconnect', async () => {
+  const { ctx, app } = studioFixture();
+  const resets = [], calls = [];
+  const namespaces = [{ ns: 'llm-pi-ai', user: {} }];
+  ctx.on = (event, handler) => { if (event === 'connection/reset') resets.push(handler); };
+  app.window.dispatchEvent = () => {};
+  app.closed = () => false;
+  app.createDshModelBridge = () => ({
+    describe: async () => ({ namespaces }),
+    applyProfiles: async ({ profiles }) => calls.push(profiles[0].modelName),
+  });
+  app.hostRemote = createProductClient({ rpc: {
+    async call(_channel, operation, payload) {
+      assert.equal(operation, 'server/action');
+      calls.push(payload.action);
+      return { ok: true, value: payload.action === 'settings/get' ? { modelName: 'host-model' } : {} };
+    },
+  } }, { window: app.window });
+  ctx.remote.settings = { describe: async () => {
+    calls.push('read settings');
+    return { ok: true, value: { namespaces } };
+  } };
+  ctx.remote.llm = { listConfigurableProviders: async () => ({ ok: true, value: [] }) };
+  const check = async () => {
+    await new Promise(setImmediate);
+    assert.deepEqual(calls.splice(0), ['models/sync-credential', 'settings/get', 'host-model', 'read settings']);
+  };
+  mountStudio(ctx, app);
+  await check();
+  for (const reset of resets) reset();
+  await check();
+});
+
+test('parent Studio mounting preserves local composer services and never installs an assistant attachment entry', () => {
+  const { ctx, app, registered, injected, effects, composer, commandUi, sessions, window, hostOrigin } = studioFixture();
   mountStudio(ctx, app);
   assert.ok(registered.some(entry => entry.name === 'conversation.hero.agentPreset'), 'native authoring entry remains installed');
   assert.ok(registered.some(entry => entry.name === 'main' && entry.key === 'studio-overview'), 'declared panel remains installed');

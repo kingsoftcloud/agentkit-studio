@@ -1,6 +1,7 @@
 /** agents operations; authentication and lifetime belong to the dispatcher. */
 import { STUDIO_DEFAULT_AUTHORING_RUNTIME } from '../../authoring-defaults.mjs';
 import { releaseAgentPresets } from '../../agent-preset-admission.mjs';
+import { deletionState } from '../../deployment-versions.mjs';
 import { clampExecutionMode, readExecutionMode } from '../../execution-policy.mjs';
 import { createCloudSessionRoutes } from '../../cloud-session-operations.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from '../../ksxc-auth-env.mjs';
@@ -160,12 +161,14 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 if (!managed) return { ok: false, error: { code: 'MANAGED_RUNTIME_REQUIRED', message: '仅支持删除通过 AgentEngine API 创建的 ManagedRuntime', details: { agentId } } };
                 if (!deploymentClientPromise) return { ok: false, error: { code: 'CLOUD_DELETE_UNAVAILABLE', message: '云端删除客户端不可用', details: { agentId } } };
                 const result = await (await deploymentClientPromise).forAgent(agentId).remove({ signal });
-                const payload = result?.data || result || null;
-                if (payload && (payload.Deleted === false || payload.deleted === false)) {
-                    return { ok: false, error: { code: 'MANAGED_RUNTIME_DELETE_UNCONFIRMED', message: '云端未确认删除托管 Runtime，请刷新云端列表核对', details: { agentId } } };
+                const payload = result?.data ?? result;
+                const state = deletionState(payload, agentId);
+                if (!state) {
+                    return { ok: false, error: { code: 'MANAGED_RUNTIME_DELETE_UNCONFIRMED', message: '暂时无法确认删除结果，请刷新列表核对实例状态。', details: { agentId } } };
                 }
                 workbench.invalidate();
                 await releaseAgentPresets(getAdmission, agentId, { local: false });
+                if (state === 'DELETING') return { ok: true, value: { agentId, state, deleted: false } };
                 return { ok: true, value: { agentId, deleted: true, result: payload } };
             }
             catch (error) {

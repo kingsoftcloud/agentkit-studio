@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { expertPortrait } from '../components/template-symbols.mjs';
 
 function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.document }) {
@@ -141,7 +142,7 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
         setEdit(null);
         await load();
       } catch (e) {
-        setError(e.message);
+        reportFailure(ui.showError, setError, e.message);
       } finally {
         setBusy(false);
       }
@@ -156,7 +157,7 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
         setTarget(null);
         setRun(value);
       } catch (e) {
-        setError(e.message);
+        reportFailure(ui.showError, setError, e.message);
       } finally {
         setBusy(false);
       }
@@ -198,7 +199,7 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
               h('div', { className: 'ak-person-actions' },
                 h(Faces, { team: item, agents: data.agents }),
                 h(ui.PersonalMenu, { team: true, name: item.name, onEdit: () => editTeam(item),
-                  onRemove: () => removeTeam(item), onError: setRemoveError }),
+                  onRemove: () => removeTeam(item), onError: message => reportFailure(ui.showError, setRemoveError, message) }),
                 missingMember(item) ? h('button', { onClick: () => editTeam(item) }, '更换专家')
                   : h('button', { onClick: () => openTask(item) }, canRunTeam ? '填写任务' : '查看详情')))))),
       edit || target || run ? h(
@@ -267,7 +268,7 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
                 setTarget(null);
                 setRun(value);
               } catch (e) {
-                setError(e.message);
+                reportFailure(ui.showError, setError, e.message);
               } finally {
                 setBusy(false);
               }
@@ -277,7 +278,7 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
           try {
             setRun(await hostRemote.teams("stop", { runId: run.id }));
           } catch (e) {
-            setError(e.message);
+            reportFailure(ui.showError, setError, e.message);
           }
         } }, "停止运行"), h("button", { className: "sq-btn primary", onClick: () => actions.openSession(run.sessionId) }, "进入团队会话"))) : null
       ) : null

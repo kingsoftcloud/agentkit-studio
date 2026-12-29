@@ -130,6 +130,23 @@ test('ManagedRuntime deletion verifies the cloud identity before calling DeleteA
   assert.equal(denied.error.code, 'MANAGED_RUNTIME_REQUIRED');
 });
 
+test('managed deletion distinguishes a matching async receipt from completion or an unconfirmed reply', async () => {
+  const agentId = 'ar-managed';
+  const accepted = { AgentId: agentId, Accepted: true, Deleted: false, Status: 'DELETING' };
+  let data = accepted;
+  const route = createAgentRoutes({
+    serverClientPromise: Promise.resolve({ getAgent: async () => ({ managedRuntime: true }) }),
+    deploymentClientPromise: Promise.resolve({ forAgent: () => ({ remove: async () => ({ data }) }) }),
+  });
+  const remove = () => route('agents/managed-delete', { agentId });
+  assert.deepEqual((await remove()).value, { agentId, state: 'DELETING', deleted: false });
+  for (data of [null, {}, { Deleted: false }, { ...accepted, Accepted: false }, { ...accepted, Status: 'FAILED' },
+    { ...accepted, AgentId: 'ar-other' }, { AgentId: 'ar-other', Deleted: true }])
+    assert.equal((await remove()).error.code, 'MANAGED_RUNTIME_DELETE_UNCONFIRMED');
+  data = { deleted: true };
+  assert.equal((await remove()).value.deleted, true);
+});
+
 test('unloading while server initialization is pending cannot start a domain afterwards', async () => {
   let ready, calls = 0;
   const serverClientPromise = new Promise(resolve => { ready = resolve; });

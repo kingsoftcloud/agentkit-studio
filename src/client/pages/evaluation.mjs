@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { createLocalEvaluationView } from './local-evaluation-view.mjs';
 import { createLocalEvaluationRunQuery } from './local-evaluation-run-query.mjs';
@@ -191,7 +192,7 @@ export function createEvaluationPage({
         if (agentId) { setCreatedRunId(operationalId(created)); localRuns.reset(); }
         setMessage(agentId ? '评测已提交。' : '评测已提交，正在读取运行记录。');
         await load();
-      } catch (reason) { setFormError(reason?.message || '评测创建失败'); }
+      } catch (reason) { reportFailure(ui.showError, setFormError, reason?.message || '评测创建失败'); }
       finally { setCreating(false); }
     };
     const evaluatorOptions = [

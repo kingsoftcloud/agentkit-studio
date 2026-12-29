@@ -106,7 +106,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       const target = targets.find(item => item.id === scope);
       const receipt = await hostRemote.removeDeployment(target.id);
       notifyChanged(target.cloudAgentId);
-      if (receipt?.state !== 'DELETED' && receipt?.state !== 'DELETING') throw Error('云端尚未确认删除，请刷新核对。');
+      if (receipt?.state !== 'DELETED' && receipt?.state !== 'DELETING') throw Error('暂时无法确认删除结果，请刷新列表核对实例状态。');
       return receipt;
     };
     const renameDraft = async (id, revision, name) => {
@@ -281,7 +281,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       if (!visible || !hostRemote.refreshDeployment) return;
       return followDeployments(watchKey, { refresh: hostRemote.refreshDeployment, watchCloud,
         submittedPublications, readPublications: hostRemote.agentPublications,
-        onFailure: item => setFeedback({ error: true, message: `${item.agentName || '智能体'}发布失败。${item.failure?.message || '请在发布记录中查看原因。'}` }),
+        onFailure: item => ui.showError(`${item.agentName || '智能体'}发布失败。${item.failure?.message || '请在发布记录中查看原因。'}`),
         document: window.document, reload: () => load(true) });
     }, [key, visible, watchKey, watchCloud]);
     useEffect(() => {
@@ -301,7 +301,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         const result = await onDelete(row, status === 'ready', scope => setDeleting({ id, scope }));
         if (result !== false) setFeedback({ message: result?.state === 'DELETING' ? '云端正在删除' : '删除成功' });
       } catch (reason) {
-        setFeedback({ error: true, message: reason?.message || '删除失败，请重试' });
+        ui.showError(reason?.message || '删除失败，请刷新后重试。');
       } finally {
         deletePending.current = '';
         setDeleting(null);
@@ -319,7 +319,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         setFeedback({ message: '名称已保存' });
       } catch (error) {
         setRenaming({ ...renaming, saving: false });
-        setFeedback({ error: true, message: error?.message || '名称保存失败' });
+        ui.showError(error?.message || '名称保存失败');
       } finally { renamePending.current = false; }
     }
     async function copy(value) {
@@ -327,7 +327,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         await window.navigator.clipboard.writeText(value);
         setFeedback({ message: '已复制' });
       } catch {
-        setFeedback({ error: true, message: '复制失败' });
+        ui.showError('复制失败');
       }
     }
     const action = (label, handler, disabled, icon) => Button({ variant: 'ghost', size: 'sm', className: 'ak-agent-text-action', disabled,
@@ -414,7 +414,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
           Search({ label: '搜索 Agent', placeholder: '请输入名称或 ID 关键词', value: query,
             onChange: event => { setQuery(event.target.value); setPage(1); }, refreshLabel: '刷新 Agent', busy: status === 'refreshing', onRefresh: () => void load(true) }))),
       created ? h('div', { role: 'status', className: 'ak-agents-notice' }, `${created.updated ? '已保存' : '已创建'} ${created.name || created.id}（r${created.revision || 1}）`) : null,
-      feedback ? h('p', { className: 'ak-agents-notice', role: feedback.error ? 'alert' : 'status' }, feedback.message) : null,
+      feedback ? h('p', { className: 'ak-agents-notice', role: 'status' }, feedback.message) : null,
       status === 'refreshing' ? h('p', { className: 'af-note', role: 'status' }, '正在刷新 Agent 列表…') : null,
       status === 'stale' ? h('p', { className: 'af-note', role: 'alert', 'data-tone': 'warn' }, `刷新失败，当前显示上次结果。${request.error}`) : null,
       h('section', { 'data-studio-agent-list': 'true', 'aria-busy': status === 'loading' || status === 'refreshing' || undefined, className: 'ak-agents-list' },

@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { resourceStatusPresentation } from '../state/resource-status.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 import { templateSymbol } from '../components/template-symbols.mjs';
@@ -167,7 +168,7 @@ export function createResourcePages({
       } catch (reason) {
         if (seq !== requestSeq.current) return;
         await reloadCatalog(true);
-        if (requestSeq.current === seq + 1) setError(reason?.message || 'MCP 探测失败');
+        if (requestSeq.current === seq + 1) reportFailure(ui.showError, setError, reason?.message || 'MCP 探测失败');
       }
     };
     const previewInstalledSkill = async resource => {
@@ -175,12 +176,12 @@ export function createResourcePages({
         const files = await hostRemote.previewInstalledSkill(resource.resourceId);
         setSkillPreview({ title: resource.displayName || resource.name || resource.resourceId, files, resource });
         setSkillPreviewFile(null);
-      } catch (reason) { setError(reason?.message || 'Skill 文件读取失败'); }
+      } catch (reason) { reportFailure(ui.showError, setError, reason?.message || 'Skill 文件读取失败'); }
     };
     const loadSkillFile = async path => {
       if (!skillPreview?.resource) return;
       try { setSkillPreviewFile(await hostRemote.previewInstalledSkill(skillPreview.resource.resourceId, path)); }
-      catch (reason) { setError(reason?.message || 'Skill 文件读取失败'); }
+      catch (reason) { reportFailure(ui.showError, setError, reason?.message || 'Skill 文件读取失败'); }
     };
     const remove = async resource => {
       if (deleting || isManaged(resource)) return;
@@ -201,7 +202,7 @@ export function createResourcePages({
         if (seq !== requestSeq.current) return;
         setMessage(`${name} ${skill ? '已从资源库移除' : '的本地连接配置已移除'}。请在 Agent 编辑页更新相关绑定。`);
         await reloadCatalog(true);
-      } catch (reason) { if (seq === requestSeq.current) setError(reason?.message || '资源删除失败'); }
+      } catch (reason) { if (seq === requestSeq.current) reportFailure(ui.showError, setError, reason?.message || '资源删除失败'); }
       finally { setDeleting(false); }
     };
     const previousPage = async () => {

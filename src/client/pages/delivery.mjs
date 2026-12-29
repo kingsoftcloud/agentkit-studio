@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { externalLink } from '../components/external-link.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { DEPLOYMENT_ATTENTION_STATES, DEPLOYMENT_LABELS, DEPLOYMENT_POLL_STATES, LOCAL_SKILL_HOST_NOTICE, deliveryDate, deploymentLocationLabel } from '../state/deployment.mjs';
@@ -31,14 +32,14 @@ export const DEPLOYMENT_SPEC_GROUPS = [
 ];
 
 export function createDeliveryPages({
-  ui: { React: { createElement: h, useEffect, useRef, useState, Fragment }, Menu, MenuItemButton, Pill, StudioPageTabs, SectionHeading, EmptyState, ResourceDialog, agentPresetsUnavailable, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
+  ui: { showError, React: { createElement: h, useEffect, useRef, useState, Fragment }, Menu, MenuItemButton, Pill, StudioPageTabs, SectionHeading, EmptyState, ResourceDialog, agentPresetsUnavailable, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
   hostRemote, actions, window = globalThis.window, document = globalThis.document, setInterval = globalThis.setInterval, clearInterval = globalThis.clearInterval
 }) {
   const React = { createElement: h, useEffect, useState, Fragment };
   const { Section: FormSection, Row: FormRow, Field, Select, Input, Button, Note: FormNote, Collapsible, Summary, Switch } = createFormKit({ React });
-  const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, hostRemote });
+  const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, showError, hostRemote });
   const DeploymentVerification = ResourceDialog && hostRemote.verifyDeployment && hostRemote.deploymentVerifications
-    ? createDeploymentVerificationPanel({ ui: { React: { ...React, useRef }, ResourceDialog }, hostRemote }) : null;
+    ? createDeploymentVerificationPanel({ ui: { showError, React: { ...React, useRef }, ResourceDialog }, hostRemote }) : null;
   const Row = ({ help, title, ...props }, ...children) => FormRow({ ...props, title: help ? h('span', { title: help }, title) : title, className: 'af-row studio-srow' }, ...children);
   const Note = (props, ...children) => FormNote({ title: children.every(child => typeof child === 'string') ? children.join('') : undefined, ...props }, ...children);
   const Section = ({ number, done, current, panel = true, help, ...props }, ...children) => FormSection({ ...props,
@@ -154,8 +155,8 @@ export function createDeliveryPages({
         setNotice('');
         if (!automatic && reason?.code === 'KSXC_WPS_CONNECTION_REQUIRED' && hostRemote.ksxcCloudLogin && latestInput.current === inputKey) {
           try { setWpsLogin({ ...await beginCloudWpsLogin(hostRemote), inputKey }); }
-          catch (loginError) { setError(loginError.message); }
-        } else setError(reason?.message || '部署检查失败');
+          catch (loginError) { reportFailure(showError, setError, loginError.message); }
+        } else reportFailure(showError, setError, reason?.message || '部署检查失败');
       }
       finally { setBusy(false); }
     };
@@ -171,7 +172,7 @@ export function createDeliveryPages({
           setWpsLogin(null);
           await inspect();
         } catch (reason) {
-          if (!controller.signal.aborted) { setWpsLogin(null); setError(reason.message); }
+          if (!controller.signal.aborted) { setWpsLogin(null); reportFailure(showError, setError, reason.message); }
         }
       };
       timer = setTimeout(poll, 1200);
@@ -190,7 +191,7 @@ export function createDeliveryPages({
           throw new Error('云端版本已变化，请返回云端版本页刷新后重试。');
         }
         if (latestInput.current === inputKey) { setPreview(result); setRequestKey(`studio-update-${crypto.randomUUID()}`); } setNotice('');
-      } catch (reason) { setError(reason?.message || '版本检查失败'); setNotice(''); }
+      } catch (reason) { reportFailure(showError, setError, reason?.message || '版本检查失败'); setNotice(''); }
       finally { setBusy(false); }
     };
     const deploy = async () => {
@@ -207,7 +208,7 @@ export function createDeliveryPages({
           && (record.buildId === selectedBuild || record.rollout?.buildId === selectedBuild)) setSubmittedId(record.id);
         setPreview(null); setKsxcCredentials(emptyKsxcCredentials());
         setNotice(preview.rollbackVersionId ? '回滚已提交，可在部署记录查看进度。' : '部署已提交，进度会自动更新。');
-      } catch (reason) { setError(reason?.message || '提交结果未确认，请保留当前页面并核对部署记录'); }
+      } catch (reason) { reportFailure(showError, setError, reason?.message || '提交结果未确认，请保留当前页面并核对部署记录'); }
       finally { setBusy(false); }
     };
     useEffect(() => {
@@ -233,9 +234,13 @@ export function createDeliveryPages({
         if (type === 'logs') setLog({ name: record.agentName, ...(await hostRemote.deploymentLogs(record.id)) });
         else {
           const result = await (type === 'remove' ? hostRemote.removeDeployment : type === 'repairAccess' ? hostRemote.repairDeploymentAccess : type === 'reconcile' ? hostRemote.reconcileDeployment : hostRemote.refreshDeployment)(record.id);
-          updateRecord(result); if (type === 'remove') setDeleting('');
+          updateRecord(result);
+          if (type === 'remove') {
+            setDeleting('');
+            if (!['DELETING', 'DELETED'].includes(result.state)) throw Error('暂时无法确认删除结果，请刷新列表核对实例状态。');
+          }
         }
-      } catch (reason) { setError(reason?.message || '部署操作失败'); }
+      } catch (reason) { reportFailure(showError, setError, reason?.message || '部署操作失败'); }
       finally { setBusy(false); }
     };
     const previewTitle = preview ? `${preview.deploymentId ? preview.rollbackVersionId ? '确认回滚' : '确认升级' : '检查通过'} · ${preview.agentName} · 版本 ${preview.revision ?? preview.rollbackPlatformVersionId ?? '— —'}` : '';
@@ -533,7 +538,7 @@ export function createDeliveryPages({
         await load(selectedAgent, buildId || selectedBuild);
         if (buildId) onBuildCompleted?.();
         setMessage(buildId ? '构建完成，已选中新版本，可以检查部署。' : '构建已提交，正在等待 Host 完成');
-      } catch (reason) { setError(reason?.message || 'Build 提交失败'); }
+      } catch (reason) { reportFailure(showError, setError, reason?.message || 'Build 提交失败'); }
       finally { setSaving(false); }
     };
     const revision = Number(currentAgent?.metadata?.revision);
@@ -604,12 +609,12 @@ export function createDeliveryPages({
         if (String(operation?.status || '').toLowerCase() === 'failed') throw new Error(operation?.result?.message || '部署执行失败');
         setMessage(`部署已提交：${operation?.id || result?.operationId || result?.id || '等待异步完成'}`);
         await load(selectedAgent);
-      } catch (reason) { setError(reason?.message || '部署提交失败'); }
+      } catch (reason) { reportFailure(showError, setError, reason?.message || '部署提交失败'); }
       finally { setSaving(false); }
     };
     const cancel = async operationId => {
       try { await hostRemote.cancelOperation(operationId); await load(selectedAgent); }
-      catch (reason) { setError(reason?.message || '取消操作失败'); }
+      catch (reason) { reportFailure(showError, setError, reason?.message || '取消操作失败'); }
     };
     const downloadBuild = async buildId => {
       setError('');
@@ -622,7 +627,7 @@ export function createDeliveryPages({
         link.href = url; link.download = result.filename;
         document.body.appendChild(link); link.click(); link.remove();
         setMessage(`已请求下载 ${result.filename}（${result.bytes} 字节），请查看浏览器或系统的下载提示。`);
-      } catch (reason) { setError(reason?.message || '构建产物下载失败'); }
+      } catch (reason) { reportFailure(showError, setError, reason?.message || '构建产物下载失败'); }
     };
     const exportPortableBuild = async buildId => {
       if (saving) return;
@@ -635,7 +640,7 @@ export function createDeliveryPages({
         document.body.appendChild(link); link.click(); link.remove();
         const names = [...new Set((result.requirements || []).map(item => item.name))];
         setMessage(`已请求下载运行包：${result.modelCount} 个模型、${result.mcpCount} 个 MCP、${result.skillCount} 个 Skill。目标 Host 需配置：${names.join('、') || '无资源凭证'}。运行包不包含 Codex 登录与个人插件。`);
-      } catch (reason) { setMessage(''); setError(reason?.message || '运行包导出失败'); }
+      } catch (reason) { setMessage(''); reportFailure(showError, setError, reason?.message || '运行包导出失败'); }
       finally { setSaving(false); }
     };
     const buildRows = builds.length

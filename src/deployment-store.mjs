@@ -136,6 +136,10 @@ export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs,
     try { await durableWrite(`${path(id)}.${action}`, { at: timestamp() }); await syncDirectory(); return true; }
     catch (error) { if (error.code === 'EEXIST') return false; throw storageFailure(error, '写入', storeDir); }
   }
+  async function releaseRejectedDelete(id) {
+    await fs.unlink(`${path(id)}.delete`);
+    await syncDirectory();
+  }
   async function list() {
     await ready;
     let names;
@@ -194,5 +198,5 @@ export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs,
     const attempts = await Promise.all(names.map(name => readVerification(deploymentId, name.slice(prefix.length, -'.intent'.length))));
     return attempts.filter(Boolean).sort((left, right) => right.intent.createdAt.localeCompare(left.intent.createdAt)).slice(0, 30);
   }
-  return { ready, preflight, create, get, update, claim, list, readVerification, beginVerification, finishVerification, listVerifications };
+  return { ready, preflight, create, get, update, claim, releaseRejectedDelete, list, readVerification, beginVerification, finishVerification, listVerifications };
 }

@@ -1,4 +1,24 @@
 export default String.raw`
+.ak-action-error {
+  position: fixed; top: max(40px, calc(var(--dsh-frame-overlay-top, 0px) + 8px)); left: 50%;
+  transform: translateX(-50%); z-index: 1200; -webkit-app-region: no-drag;
+  display: flex; align-items: center; gap: 8px; box-sizing: border-box;
+  width: max-content; max-width: min(480px, calc(100vw - 32px)); padding: 7px 8px 7px 12px;
+  background: var(--dsw-alias-toast-bg, #252935); color: var(--dsw-alias-toast-label, #fff);
+  border: 1px solid #ffffff20; border-radius: 10px; box-shadow: 0 4px 16px #0e142125;
+  font-size: 13px; line-height: 19px; overflow-wrap: anywhere; text-align: start;
+}
+.ak-action-error::before {
+  content: "!"; display: grid; place-items: center; flex: none; width: 13px; height: 13px;
+  border: 1.5px solid currentColor; border-radius: 50%; color: #ffada3; font: 700 11px/1 sans-serif;
+}
+.ak-action-error > span { max-height: 25vh; overflow: auto; user-select: text; }
+.ak-action-error > button {
+  flex: none; width: 22px; height: 22px; display: grid; place-items: center;
+  border: 0; border-radius: 5px; padding: 0; color: inherit; background: transparent;
+  opacity: .8; font: 17px/1 sans-serif; cursor: pointer;
+}
+.ak-action-error > button:is(:hover, :focus-visible) { color: inherit; background: #ffffff24; opacity: 1; }
 .agentkit-settings-anchor { flex: 1; min-width: 0; }
 .agentkit-settings-menu[role="menu"] { width: min(216px, calc(100vw - 24px)); }
 /* Keep the Host's settings seats and compact layout. Style the shared
@@ -38,7 +58,7 @@ export default String.raw`
    Primary buttons are excluded here so their white label never lands on it.
    Switches are excluded too: their white knob would vanish on the same
    neutral surface, so they keep their own state colors and hover separately. */
-:where([data-agentkit-studio="product-application"], [data-studio-model-settings], [data-studio-controls], .agentkit-credential-onboarding-content) button:not(:disabled):not([data-confirmation-variant]):not([role="switch"]):not([style*="--dsw-alias-label-primary-foreground"]):not([style*="--dsw-alias-button-primary-fill"]):not([data-variant="primary"]):not(.sq-btn.primary):hover {
+:where([data-agentkit-studio="product-application"], [data-studio-model-settings], [data-studio-controls], .agentkit-credential-onboarding-content) button:not(:disabled):not([role="switch"]):not([style*="--dsw-alias-label-primary-foreground"]):not([style*="--dsw-alias-button-primary-fill"]):not([data-variant="primary"]):not(.sq-btn.primary):hover {
   background: var(--dsw-alias-interactive-bg-hover, #f0f0f0) !important;
 }
 /* Primary buttons (white label on a dark fill) keep a dark hover fill and the
@@ -50,18 +70,6 @@ export default String.raw`
 :where([data-agentkit-studio="product-application"], [data-studio-model-settings], [data-studio-controls], .agentkit-credential-onboarding-content) button.sq-btn.primary:not(:disabled):hover {
   background: var(--dsw-alias-button-primary-hover, #303030) !important;
   color: var(--dsw-alias-label-primary-foreground, #ffffff) !important;
-}
-/* Native confirmation actions opt into an explicit variant so the shared
-   secondary-button hover rule cannot turn white text invisible on a light
-   surface. Informational confirmations use the primary dark action by
-   default; destructive confirmations retain the red action and white text. */
-:where([data-studio-controls]) button[data-confirmation-variant="primary"]:not(:disabled):hover {
-  background: var(--dsw-alias-button-primary-hover, #303030) !important;
-  color: var(--dsw-alias-label-primary-foreground, #ffffff) !important;
-}
-[data-studio-controls] button[data-confirmation-variant="danger"]:enabled:is(:hover,:active,:focus-visible) {
-  background: #aa3522 !important;
-  color: #fff !important;
 }
 :where([data-agentkit-studio="product-application"], [data-studio-model-settings], [data-studio-controls], .agentkit-credential-onboarding-content) button[data-variant="primary"]:disabled {
   opacity: .4 !important;

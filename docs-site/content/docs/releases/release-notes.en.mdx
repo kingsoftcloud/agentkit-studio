@@ -9,6 +9,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.45](#v0045) | 2026-12-29 | Faster model settings and clearer cloud deletion feedback | None |
 | [0.0.44](#v0044) | 2026-12-29 | Update local skills and multiline descriptions in place | None |
 | [0.0.43](#v0043) | 2026-12-28 | Publication recovery and DSH 0.4.0-rc.1 | Host upgrade |
 | [0.0.42](#v0042) | 2026-12-26 | Agent publication, cloud traces and KSXC | None |
@@ -36,6 +37,13 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.45
+
+- Reopen Settings → Models to view and edit local models immediately. Runtime models refresh in the background without overwriting your edits.
+- Updated the delete confirmation buttons. Studio shows when cloud deletion is in progress and displays a dismissible error at the top of the window if an action fails.
+- Continue a cloud conversation in Studio after updating an agent on the web. Republish a restored draft after its previous cloud instance was deleted.
+- When publishing a managed agent for the first time, you can reuse a local model connection, including a Starflow desktop preset. Cloud provisioning remains the default for model credentials.
 
 ## v0.0.44
 

@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { createAgentTableControls } from '../components/agent-table.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { deploymentLocationLabel, LOCAL_SKILL_HOST_NOTICE } from '../state/deployment.mjs';
@@ -96,7 +97,9 @@ export function createAgentPublication({ ui, hostRemote }) {
             setRetry(value => value + 1);
             return;
           }
-          setResult({ ...key, error: reason?.message || '发布检查失败', errorCode: reason?.code });
+          const error = reason?.message || '发布检查失败';
+          setResult({ ...key, error, errorCode: reason?.code });
+          ui.showError?.(error);
         });
       return () => controller.abort();
     }, [agentId, target, revision, retry, sourceCloudAgentId]);
@@ -117,7 +120,7 @@ export function createAgentPublication({ ui, hostRemote }) {
         if (!operation?.id) throw new Error('发布提交结果待核对，请查看发布记录');
         onStarted(operation.id);
       } catch (reason) {
-        setError(reason?.message || '发布提交结果待核对，请查看发布记录');
+        reportFailure(ui.showError, setError, reason?.message || '发布提交结果待核对，请查看发布记录');
         if (['DEPLOYMENT_PERMISSION_DENIED', 'DEPLOYMENT_PERMISSION_UNVERIFIED',
           'DEPLOYMENT_IAM_ROLE_MISSING', 'DEPLOYMENT_IAM_ROLE_CHECK_DENIED', 'DEPLOYMENT_IAM_ROLE_UNVERIFIED',
           'CLOUD_CREDENTIALS_INVALID', 'CLOUD_CREDENTIALS_MISSING', 'CLOUD_SUBACCOUNT_REQUIRED', 'CLOUD_IDENTITY_UNVERIFIED'].includes(reason?.code)) {
@@ -266,7 +269,7 @@ export function createAgentPublication({ ui, hostRemote }) {
         if (latest.deploymentState === 'CREATE_UNKNOWN') await hostRemote.reconcileDeployment(latest.deploymentId);
         else await hostRemote.refreshDeployment(latest.deploymentId);
         setRefresh(value => value + 1);
-      } catch (reason) { setError(reason?.message || '暂未核对到云端结果'); }
+      } catch (reason) { reportFailure(ui.showError, setError, reason?.message || '暂未核对到云端结果'); }
       finally { setReconciling(false); }
     }
 

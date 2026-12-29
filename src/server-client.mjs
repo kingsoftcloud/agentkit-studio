@@ -1,4 +1,4 @@
-import { deploymentRejections, createDeploymentPermissionCheck, deploymentGatewayError, deploymentPermissionMessages, deploymentRoleError } from './deployment-permission.mjs';
+import { deploymentRejections, deploymentRejectionCode, createDeploymentPermissionCheck, deploymentGatewayError, deploymentPermissionMessages, deploymentRoleError } from './deployment-permission.mjs';
 import { buildCloudHeaders, resolveTrafficSource, STUDIO_SOURCE_HEADERS } from './cloud-headers.mjs';
 import { hostFetch } from './http-fetch.mjs';
 /** Node client for the existing AgentEngine public Action API. */
@@ -628,28 +628,16 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
               { status, requestId: responseRequestId, action: name });
           }
         }
-        // Only explicit rejections from the matching write may unlock a new attempt.
-        // Gateway timeouts, generic conflicts and responses carrying a target remain ambiguous.
-        if (['CreateAgentProduct', 'UpdateAgent', 'DeleteAgent'].includes(name) && !permissionCheck
-          && !envelope.Data?.AgentId && !envelope.Data?.TargetVersionId && !envelope.Data?.InstanceId
-          && (!envelope.Action || envelope.Action === name) && Number(envelope.Code) === status) {
-          if (status === 409 && envelope.Data?.Error?.Code === 'AGENT_LIFECYCLE_BUSY') {
-            throw new AgentEngineError('AGENT_LIFECYCLE_BUSY', deploymentRejections.AGENT_LIFECYCLE_BUSY, { ...info, status });
-          }
-          if (envelope.Action === name && ['CreateAgentProduct', 'UpdateAgent'].includes(name)
-            && payload.DeploymentType === 'ManagedRuntime' && [400, 422].includes(status)) {
-            const reason = envelope.Data?.Error?.Code ?? envelope.ReasonCode ?? gatewayCode;
-            const code = envelope.Message === 'MANAGED_MANIFEST_INVALID: invalid description'
-              ? 'DEPLOYMENT_DESCRIPTION_REJECTED'
-              : reason === 'MANAGED_MANIFEST_INVALID' ? reason : null;
-            if (code) throw new AgentEngineError(code, deploymentRejections[code], { ...info, status });
-          }
-          if (envelope.Action === name && [400, 422].includes(status)
-            && ['INVALID_PARAMETER', 'INVALID_ARGUMENT', 'VALIDATION_ERROR'].includes(envelope.Data?.Error?.Code)) {
-            throw new AgentEngineError('DEPLOYMENT_INPUT_REJECTED', deploymentRejections.DEPLOYMENT_INPUT_REJECTED, { ...info, status });
-          }
-        }
+        const rejection = !permissionCheck && deploymentRejectionCode(name, status, envelope, payload, gatewayCode);
+        if (rejection) throw new AgentEngineError(rejection, deploymentRejections[rejection], { ...info, status });
         // Upstream messages can echo input or credentials. Keep the renderer error bounded and metadata-only.
+        if (name === 'DeleteAgent') {
+          const message = { 401: '云端凭证已失效，请更新凭证后重试。', 403: '当前账号无权删除此实例，请核对账号和权限。',
+            404: '未找到该云端实例，请刷新列表。', 409: '实例状态已变化，请刷新后核对删除结果。',
+            429: '删除请求过于频繁，请稍后刷新列表。' }[status];
+          throw new AgentEngineError(status === 429 ? 'SERVER_RATE_LIMITED' : 'SERVER_ACTION_FAILED',
+            message || `暂时无法确认删除结果（${status}），请刷新列表核对实例状态。`, { ...info, status });
+        }
         throw new AgentEngineError(status === 429 ? 'SERVER_RATE_LIMITED' : 'SERVER_ACTION_FAILED',
           `${name} 请求失败（${status}）`, { status, requestId: responseRequestId, action: name });
       }

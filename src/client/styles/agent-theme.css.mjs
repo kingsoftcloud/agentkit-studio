@@ -1,11 +1,12 @@
 export default String.raw`
 /* Detached drawers and dialogs share the Agent workbench action radius. */
-:is([data-studio-page="agents"], .ak-observe, .ak-observe-drawer-body, .ak-observe-drawer-header, .ak-span-dialog) {
+:is([data-studio-page="agents"], .ak-observe, .ak-observe-drawer-body, .ak-observe-drawer-header, .ak-span-dialog, .ak-confirm-actions, .resource-cloud-form .resource-form-actions) {
   --studio-button-radius: 6px;
 }
 /* Agent Kit light/dark colors for the Agent workspace within the DSH shell. */
 [data-studio-page="agents"], [data-studio-page="overview"],
-.ak-local-eval-form, .ak-local-eval-detail, .ak-observe-drawer-layout, .ak-span-dialog {
+.ak-local-eval-form, .ak-local-eval-detail, .ak-observe-drawer-layout, .ak-span-dialog,
+.ak-confirm-actions, .resource-cloud-form .resource-form-actions {
   --agent-canvas: light-dark(#fff, #151517);
   --agent-panel: var(--studio-agent-panel, light-dark(#fff, #19191a));
   --agent-surface: light-dark(#f3f5f6, #232324);
