@@ -71,6 +71,38 @@ test('invalid scopes, mutable image references and ambiguous releases are refuse
   }
 });
 
+test('a pinned managed update ignores an incomplete sibling but still verifies the target, default and all IDs', async () => {
+  const incomplete = { id: 'other', enabled: true, channel: 'preview', port: 8080, label: 'Other', image: 'studio:other' };
+  const raw = { releases: [incomplete, release] };
+  const target = { image: release.image, manifestFormat: 'agentengine.dsh-manifest/v1' };
+  const images = createDeploymentImages({
+    configuration: { resolve: async () => ({ values: { cloudRegion: 'pre-online' } }) },
+    client: {
+      getBootstrapConfig: async () => ({ data: response(raw) }),
+      getManagedRuntimeCatalog: async () => ({ data: {
+        Environment: 'pre-online', Region: 'cn-beijing-6', Framework: 'dsh-native',
+        Configs: { 'runtime.catalog': { 'dsh-native': { versions: { [release.version]: target } } } },
+      } }),
+    },
+  });
+  const resolve = id => images.resolve('dsh-native', id, { managed: true });
+  const invalid = { code: 'DEPLOYMENT_CATALOG_INVALID' };
+  const pinned = await resolve(release.id);
+  assert.equal(pinned.image.image, release.image);
+  assert.deepEqual(pinned.catalog.releases.map(row => row.id), [release.id]);
+  await assert.rejects(resolve(incomplete.id), invalid);
+  await assert.rejects(resolve(), invalid);
+  await assert.rejects(images.list('dsh-native'), invalid);
+  await assert.rejects(resolve('missing'), { code: 'DEPLOYMENT_IMAGE_UNAVAILABLE' });
+  target.image = release.image.replace('a'.repeat(64), 'b'.repeat(64));
+  await assert.rejects(resolve(release.id), { code: 'DEPLOYMENT_IMAGE_UNAVAILABLE' });
+  raw.defaultReleaseId = incomplete.id;
+  await assert.rejects(resolve(release.id), invalid);
+  raw.defaultReleaseId = release.id;
+  raw.releases.push({ ...release, id: incomplete.id });
+  await assert.rejects(resolve(release.id), invalid);
+});
+
 test('a catalogue copied from another environment names the mismatched scope', () => {
   // Scope mismatch errors retain the actual and expected values so the
   // operator knows which catalogue field needs repair.
