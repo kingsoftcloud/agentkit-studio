@@ -1,6 +1,6 @@
 {
   "id": "agentkit-studio",
-  "version": "0.0.43",
+  "version": "0.0.44",
   "requiredHostApi": "dsh-native/0.4.0-rc.1",
   "requiredDsh": "0.4.0-rc.1",
   "requiredHostContract": 1,

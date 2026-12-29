@@ -9,6 +9,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.44](#v0044) | 2026-12-29 | Update local skills and multiline descriptions in place | None |
 | [0.0.43](#v0043) | 2026-12-28 | Publication recovery and DSH 0.4.0-rc.1 | Host upgrade |
 | [0.0.42](#v0042) | 2026-12-26 | Agent publication, cloud traces and KSXC | None |
 | [0.0.41](#v0041) | 2026-12-25 | Agent publication, evaluation datasets and trace events | None |
@@ -35,6 +36,12 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.44
+
+- Add, replace or remove local skills on an existing managed instance. To use them in cloud conversations, first upgrade older instances to a compatible runtime image in Build and Deploy.
+- Updates preserve line breaks in descriptions and prompts. Local and cloud views show the names of bound skills, and instance records stay aligned in narrow windows.
+- After a rollback, Studio waits for the target version to start and verifies its bundle before resuming cloud conversations.
 
 ## v0.0.43
 
