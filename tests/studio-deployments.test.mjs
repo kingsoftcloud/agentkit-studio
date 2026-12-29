@@ -310,14 +310,18 @@ test('one-click publication confirms history and can republish to the same insta
   assert.deepEqual(writes().map(([action]) => action), ['create', 'update']);
   await assert.rejects(confirmation(created.deploymentId), { code: 'PUBLICATION_VERSION_UNCHANGED' });
 
-  // An external rollback does not change the active local receipt. Compare the
-  // real v1 with the unchanged r4 draft and update that same Agent using v1 CAS.
+  // Reconcile the externally restored v1 without changing the r4 draft, then
+  // update that same Agent using v1 CAS.
   f.control.deferManagedReady = false;
   const requestId = randomUUID();
   await f.options.client.forAgent(created.cloudAgentId).rollbackVersion({
     ExpectedVersionId: 'v2', TargetVersionId: 'v1', ClientToken: requestId,
   }, { requestId });
-  assert.equal((await service.refresh(created.deploymentId)).state, 'READY');
+  const restored = await service.refresh(created.deploymentId);
+  assert.equal(restored.state, 'READY');
+  assert.equal(restored.versionId, 'initial');
+  assert.equal(restored.revision, 3);
+  assert.equal(restored.versions.length, 2);
   const rolledBack = await confirmation(created.deploymentId, ({ running, candidate }) => {
     assert.equal(running.versionId, 'v1');
     assert.equal(running.revision, 3);
@@ -326,7 +330,17 @@ test('one-click publication confirms history and can republish to the same insta
   });
   f.remote.DeploymentState.ObservedVersionId = 'unrelated';
   f.remote.DeploymentState.DesiredVersionId = 'unrelated';
+  // The declaration still matches the restored receipt, but the confirmation
+  // is bound to v1. A changed declaration also fails the provenance check.
+  await assert.rejects(publish(rolledBack), { code: 'PUBLICATION_PREVIEW_CHANGED' });
+  const config = f.remote.Deployment.ManagedRuntimeConfig;
+  const before = config.Manifest;
+  config.Manifest = before.replace('First publication', 'Foreign publication');
+  f.remote.Deployment.RuntimeConfig.ManifestSha256 = sha256(config.Manifest);
   await assert.rejects(publish(rolledBack), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
+  assert.equal(writes().length, 2);
+  config.Manifest = before;
+  f.remote.Deployment.RuntimeConfig.ManifestSha256 = sha256(before);
   f.remote.DeploymentState.ObservedVersionId = 'v1';
   f.remote.DeploymentState.DesiredVersionId = 'v1';
   const republished = await publish(rolledBack);
@@ -1772,6 +1786,21 @@ test('managed updates wait for the exact artifact when only the local Skill chan
   await f.service.applyUpdate(request);
   assert.equal(f.calls.filter(([name]) => name === 'upload').length, 2);
   assert.equal(f.calls.filter(([name]) => name === 'update').length, 1);
+
+  // Same declaration, different local Skill. A platform version ID alone
+  // must not restore the old build while the newer archive is still served.
+  const requestId = randomUUID();
+  await f.options.client.forAgent(first.cloudAgentId).rollbackVersion({
+    ExpectedVersionId: 'v2', TargetVersionId: 'v1', ClientToken: requestId,
+  }, { requestId });
+  f.remote.Deployment.RuntimeConfig.StudioBundleArtifact = target;
+  assert.equal((await f.service.refresh(id)).buildId, next.id);
+  f.remote.Deployment.RuntimeConfig.StudioBundleArtifact = original;
+  const restored = await f.service.refresh(id);
+  assert.equal(restored.state, 'READY');
+  assert.equal(restored.buildId, first.buildId);
+  assert.equal(restored.versionId, first.versionId);
+  assert.equal(restored.versions.length, 2);
 });
 
 for (const reason of ['upload failed', 'serving version changed']) {

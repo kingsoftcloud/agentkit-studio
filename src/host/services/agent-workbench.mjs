@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { cloudDeclarationDraftId, importedCloudAgentId } from '../../agent-draft-recovery.mjs';
-import { agentPublicationStatus, isDeploymentTarget as active, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
+import { agentPublicationStatus, isDeploymentTarget as active, localPublicationStatus, receiptPlatformVersionId, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { credentialScopes } from '../../deployment-store.mjs';
 import { cloudAgentGone } from '../../deployment-versions.mjs';
 import { isManagedRuntimeType } from '../../runtime-contract.mjs';
@@ -312,6 +312,15 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         if (cloudOnly && (observed.source !== 'agentengine-managed-runtime' || observed.managedRuntime !== true || !isManagedRuntimeType(observed.spec?.runtime?.type))) throw notFound();
         cloudAgent = cloudSummary(observed);
         if (servingVersionChanged(selected, cloudAgent)) {
+          // The summary alone cannot prove which local build the platform restored.
+          // Refresh against the full declaration and archive before showing a frozen build.
+          const serving = cloudAgent.deployment.observedVersionId;
+          if (!rechecked && selected.deploymentType === 'ManagedRuntime' && selected.versions?.some(item => item.platformVersionId === serving)) {
+            const refreshed = await deployments().then(service => service.refresh(selected.id)).catch(() => null);
+            if (refreshed?.state === 'READY' && receiptPlatformVersionId(refreshed) === serving) {
+              return readDetail(agentId, deploymentId, isLocal, signal, configuration, true);
+            }
+          }
           frozenAgent = null;
           warnings.push({ code: 'CLOUD_VERSION_CHANGED', message: '云端运行版本已变化，当前展示云端定义。请核对版本后再发布或发起对话。' });
         }

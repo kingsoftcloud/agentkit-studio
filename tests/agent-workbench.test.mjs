@@ -87,6 +87,34 @@ test('managed receipts preserve live version and safe cloud fields without inven
   assert.equal(missing.items[0].deployments[0].cloudAgentId, cloudId);
 });
 
+test('a known cloud rollback restores the frozen build only after deployment verification', async () => {
+  let current = receipt(1, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionId: 'second',
+    buildId: 'build-2', revision: 2, versions: [{ id: 'initial', platformVersionId: 'v1' }, { id: 'second', platformVersionId: 'v2' }] });
+  let verified = false;
+  const { remote } = setup({
+    getAgent: async () => ({ ...cloud, deployment: { ...cloud.deployment, observedVersionId: 'v1' } }),
+    deploymentService: {
+      workbenchReceipts: async () => [current],
+      refresh: async id => {
+        assert.equal(id, current.id);
+        if (!verified) throw Error('verification unavailable');
+        current = { ...current, versionId: 'initial', revision: 1, buildId: 'build-1' };
+        return current;
+      },
+    },
+  });
+  const read = () => remote.agentWorkbench({ agentId: cloudId });
+  const blocked = await read();
+  assert.equal(blocked.frozenAgent, null);
+  assert.equal(blocked.warnings.at(-1).code, 'CLOUD_VERSION_CHANGED');
+  verified = true;
+  const restored = await read();
+  assert.deepEqual(restored.warnings, []);
+  assert.equal(restored.frozenAgent.buildId, 'build-1');
+  assert.equal(restored.deployments[0].versionId, 'initial');
+  assert.equal(restored.localAgent.metadata.revision, 2);
+});
+
 test('the list verifies an omitted running version for a published local draft, like the detail page', async () => {
   const managed = receipt(1, { deploymentType: 'ManagedRuntime', revision: 2, platformVersionId: 'cloud-v2' });
   let observedVersionId = 'cloud-v2';

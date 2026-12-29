@@ -571,8 +571,13 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       }
       if (['FAILED', 'DELETED'].includes(basic.Status)) return publicRecord(await store.update(id, { ...common, state: basic.Status }));
       if (['DELETING', 'DELETE_UNKNOWN'].includes(record.state)) return publicRecord(await store.update(id, { ...common, failure: record.failure }));
+      // A platform rollback can restore an earlier bundle without a local rollout.
+      // Only move the pointer to a verified receipt. Keep publication history intact.
+      const restored = managed && !updating && basic.Status === 'RUNNING'
+        && remote.DeploymentState?.ObservedVersionId !== (record.activeVersion || record).platformVersionId
+        && observedReceiptVersion(record, remote);
       if (['RUNNING', 'UPDATING'].includes(basic.Status) && common.readyReplicas > 0) {
-        try { verifyDeploymentStorage(remote, currentDeployment(record)); }
+        try { verifyDeploymentStorage(remote, restored || currentDeployment(record)); }
         catch (error) { return publicRecord(await store.update(id, { ...common, state: 'ACTION_REQUIRED', failure: failure(error) })); }
       }
       const rolloutState = await rollouts.refresh(record, remote, common);
@@ -584,6 +589,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         const version = state === 'READY' && !record.activeVersion && !record.platformVersionId
           && readyManagedDeployment(remote, currentDeployment(record).plan);
         return publicRecord(await store.update(id, { ...common, state, endpoint: endpointFor(remote, record), tokenBound: false,
+          ...(restored && { activeVersion: restored }),
           ...(version ? { ...version, platformVersionConfirmedAt: common.lastCheckedAt } : {}) }));
       }
       const key = remote.QuickAccess?.ApiKey;
