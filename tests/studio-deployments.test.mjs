@@ -1803,7 +1803,7 @@ test('managed updates wait for the exact artifact when only the local Skill chan
   assert.equal(restored.versions.length, 2);
 });
 
-for (const reason of ['upload failed', 'serving version changed']) {
+for (const reason of ['upload failed', 'serving version changed', 'permission revoked']) {
   test(`managed Skill update stops before UpdateAgent when ${reason} during upload`, async t => {
     const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
       customMcp: { endpoint: 'https://mcp.example/mcp', value: 'fixture-only' } });
@@ -1817,12 +1817,19 @@ for (const reason of ['upload failed', 'serving version changed']) {
     const preview = await f.service.prepareUpdate({ deploymentId: id, buildId: next.id });
     f.control.onUpload = () => {
       if (reason === 'upload failed') throw new Error('interrupted upload');
+      if (reason === 'permission revoked') {
+        f.options.client.checkDeploymentPermission = async () => {
+          throw Object.assign(new Error('Revoked'), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+        };
+        return;
+      }
       f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'external', ObservedVersionId: 'external' };
     };
     await f.service.applyUpdate({ ...preview, idempotencyKey: randomUUID() });
     await f.settled();
     const stopped = await f.service.get(id);
-    assert.equal(stopped.state, 'ACTION_REQUIRED');
+    assert.equal(stopped.state, reason === 'permission revoked' ? 'READY' : 'ACTION_REQUIRED');
+    if (reason === 'permission revoked') assert.equal(stopped.failure.code, 'DEPLOYMENT_PERMISSION_DENIED');
     assert.equal(stopped.platformVersionId, first.platformVersionId);
     assert.equal(f.calls.filter(([action]) => action === 'upload').length, 2);
     assert.ok(!f.calls.some(([action]) => action === 'update'));

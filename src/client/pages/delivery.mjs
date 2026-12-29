@@ -1,6 +1,6 @@
 import { externalLink } from '../components/external-link.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
-import { DEPLOYMENT_ATTENTION_STATES, DEPLOYMENT_LABELS, DEPLOYMENT_POLL_STATES, deliveryDate, deploymentLocationLabel } from '../state/deployment.mjs';
+import { DEPLOYMENT_ATTENTION_STATES, DEPLOYMENT_LABELS, DEPLOYMENT_POLL_STATES, LOCAL_SKILL_HOST_NOTICE, deliveryDate, deploymentLocationLabel } from '../state/deployment.mjs';
 import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
 import { consumeOperationsFocus } from '../operations-focus.mjs';
 import { createKsxcCloudAuthForm, emptyKsxcCredentials, ksxcCredentialFields } from '../components/ksxc-credentials.mjs';
@@ -298,6 +298,7 @@ export function createDeliveryPages({
         h('div', { className: 'ad-preview-head' }, h('strong', null, previewTitle)),
         h('ul', { className: 'ad-checks' }, ['冻结版本', '资源凭证', '部署位置与配额'].map(label => h('li', { key: label }, h('span', { className: 'studio-st', 'data-tone': 'ok' }, label)))),
         preview.rollbackVersionId && Note({ tone: 'warn' }, '部署期间服务可能中断。若部署失败，需要手动恢复服务。'),
+        preview.bundleArtifact && Note({ tone: 'warn' }, LOCAL_SKILL_HOST_NOTICE),
         Summary({ rows: previewRows }),
         preview.warnings.length ? h('ul', { className: 'ad-warnings' }, preview.warnings.map((warning, index) => h('li', { key: index, title: warning }, warning))) : null,
         h('div', { className: 'studio-cfoot' },

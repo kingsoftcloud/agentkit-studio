@@ -25,7 +25,8 @@ test('a delayed cloud preview keeps one publication dialog and a stationary conf
       preparePublication: input => new Promise(resolve => {
         window.finishPreview = () => resolve({ ...input, previewId: 'preview', region: 'cn-beijing-6',
           environment: 'pre-online', resources: { cpu: 2, memoryGiB: 4, replicas: 1, storageGiB: 20 },
-          comparison: { running: { revision: 1, model: 'old' }, candidate: { revision: 2, model: 'new' } } });
+          comparison: { running: { revision: 1, model: 'old' },
+            candidate: { revision: 2, model: 'new', bindings: { skills: input.deploymentId ? ['demo'] : [] } } } });
       }),
     };
     const { PublishConfirm } = createAgentPublication({ ui, hostRemote });
@@ -62,6 +63,7 @@ test('a delayed cloud preview keeps one publication dialog and a stationary conf
       const content = await dialog.innerText();
       if (target) {
         assert.match(content, /原地全量更新/);
+        assert.match(content, /原地更新沿用当前镜像。请确认云端运行镜像支持加载本地技能/);
         assert.match(content, /old/);
         assert.match(content, /new/);
         assert.equal(await dialog.getByLabel('发布前配置对比').count(), 1);
@@ -70,7 +72,7 @@ test('a delayed cloud preview keeps one publication dialog and a stationary conf
         assert.match(content, /部署位置/);
         assert.match(content, /实例资源/);
         assert.match(content, /我已阅读并知晓上述发布影响/);
-        assert.doesNotMatch(content, /运行时版本|模型|原地全量更新/);
+        assert.doesNotMatch(content, /运行时版本|模型|原地全量更新|加载本地技能/);
       }
       assert.deepEqual(await bounds(), before);
       assert.ok(await confirm.isDisabled());
