@@ -2,7 +2,7 @@
 import { STUDIO_SOURCE_HEADERS } from './cloud-headers.mjs';
 import { CLOUD_EXECUTION_POLICY_CAPABILITY, EXECUTION_MODES, readExecutionMode, readExecutionPolicy } from './execution-policy.mjs';
 import { ksxcAgentPreference } from './host/services/ksxc.mjs';
-import { currentDeployment, deploymentVersions, deploymentVersionId, inspectDeploymentVersion,
+import { currentDeployment, deploymentVersions, deploymentVersionId, inspectDeploymentVersion, publicDeployment,
   managedRuntimeReceipt, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { verifyPortableBundle } from './portable-bundle.mjs';
 import { portableError, sha256 } from './portable-resources.mjs';
@@ -12,7 +12,8 @@ import { credentialScopes } from './deployment-store.mjs';
 import { frozenModels } from './frozen-models.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
 import { DSH_MANIFEST_FORMAT } from './managed-runtime-manifest.mjs';
-import { MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, verifyCloudChatBootstrap } from './cloud-chat-contract.mjs';
+import { MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, PLATFORM_VERSION_PREFIX, verifyCloudChatBootstrap } from './cloud-chat-contract.mjs';
+import { canChatWithExternalVersion, receiptPlatformVersionId, servingVersionChanged } from './agent-workbench-status.mjs';
 
 const available = new Set(['READY', 'AVAILABLE_UPDATING']);
 export { CLOUD_PROVIDER } from './cloud-chat-contract.mjs';
@@ -21,10 +22,12 @@ export const deploymentSessionId = id => `studio-${sha256(String(id)).slice(0, 4
 async function inspectManagedDeployment({ remote, record, endpoint, token, fetchImpl, signedClient, signal, onVerified }) {
   const { plan, cloudAgentId } = record;
   const state = remote.DeploymentState;
+  const expected = (record.activeVersion || record).platformVersionId;
   const runtime = remote.Deployment?.RuntimeConfig || remote.RuntimeConfig;
   const receipt = managedRuntimeReceipt(remote, plan);
   if (state?.Ready !== true || typeof state.ObservedVersionId !== 'string' || !state.ObservedVersionId
-    || state.ObservedVersionId !== state.DesiredVersionId || runtime?.ManifestFormat !== DSH_MANIFEST_FORMAT
+    || state.ObservedVersionId !== state.DesiredVersionId || (expected && expected !== state.ObservedVersionId)
+    || runtime?.ManifestFormat !== DSH_MANIFEST_FORMAT
     || !/^[a-f0-9]{64}$/.test(plan.managedManifestSha256 || '') || !receipt) return null;
 
   let data;
@@ -103,8 +106,29 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     if (record.state === 'DELETED') throw portableError('DEPLOYMENT_DELETED', '云端实例已删除；历史对话仍可查看，请选择就绪的部署开启新会话');
     return record;
   }
-  async function get(agentId) {
-    return project(await getRecord(agentId));
+  async function get(agentId, { conversation = false, signal } = {}) {
+    const record = await getRecord(agentId);
+    if (!conversation || record.plan.deploymentType !== 'ManagedRuntime' || !serverClientPromise) return project(record);
+    const receipt = publicDeployment(record);
+    if (!receiptPlatformVersionId(receipt)) return project(record);
+    const config = await configuration.resolve();
+    if (!credentialScopes(config.values).includes(record.plan.credentialScope)) {
+      throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '当前云端凭证或环境与部署记录不同，请切回原配置后重试');
+    }
+    const cloud = await (await serverClientPromise).getAgent(agentId, { workbenchDetail: true, signal }, config);
+    if (!servingVersionChanged(receipt, cloud)) return project(record);
+    const runtime = cloud.deployment.RuntimeConfig;
+    const manifest = cloud.deployment.ManagedRuntimeConfig?.Manifest;
+    if (!canChatWithExternalVersion(receipt, cloud) || runtime?.Name !== receipt.runtime
+      || runtime.ManifestFormat !== DSH_MANIFEST_FORMAT || typeof manifest !== 'string' || !manifest
+      || sha256(manifest) !== runtime.ManifestSha256) {
+      throw portableError('DEPLOYMENT_PROVENANCE_MISMATCH', '无法核验当前云端版本，请刷新智能体详情后重试');
+    }
+    // Use the same signed RunAgent path as a cloud-only managed Agent. Give
+    // this version its own preset, without local tools, models or build IDs.
+    return { source: cloud.source, managedRuntime: true, metadata: cloud.metadata,
+      spec: { runtime: cloud.spec.runtime }, deployment: { DeploymentType: 'ManagedRuntime', available: true,
+        versionId: PLATFORM_VERSION_PREFIX + cloud.deployment.observedVersionId } };
   }
   // Never exposed as a browser RPC: the platform token stays on the Node Host.
   async function connect(agentId, { conversation = false, signal, onVerified } = {}) {

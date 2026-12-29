@@ -17,6 +17,7 @@ import { createStudioRoutes } from '../src/host/routes/index.mjs';
 import { createAgentRoutes } from '../src/host/routes/agents.mjs';
 import { createDeploymentRoutes } from '../src/host/routes/deployments.mjs';
 import { createAgentModelSelection } from '../src/host/services/model-selection.mjs';
+import { cloudAgentModels, MANAGED_CLOUD_MODEL } from '../src/cloud-chat-contract.mjs';
 import { localPublicationStatus } from '../src/agent-workbench-status.mjs';
 import { summarizeDeployment } from '../src/host/services/agent-workbench-projection.mjs';
 import { createDeploymentStore, credentialScopes } from '../src/deployment-store.mjs';
@@ -353,6 +354,75 @@ test('one-click publication confirms history and can republish to the same insta
 
   f.values.cloudAccessKey = 'other-account';
   assert.deepEqual(await read(), []);
+});
+
+test('an external version binds a new managed conversation, never the frozen publication (#24406)', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { id } = await f.service.create(f.request);
+  await f.settled();
+  const original = await f.service.refresh(id);
+  const agentId = original.cloudAgentId;
+  const agent = { metadata: { id: agentId, name: f.remote.Basic.Name, revision: 1, local: false, status: 'RUNNING' },
+    managedRuntime: true, source: 'agentengine-managed-runtime', spec: { runtime: { type: 'dsh-native' } },
+    deployment: { ...f.remote.Deployment, available: true, state: 'RUNNING', observedVersionId: 'v1' } };
+  const service = createStudioDeployments({ ...f.options, serverClientPromise: Promise.resolve({
+    getAgent: async () => agent,
+    action: async () => ({ data: { Agent: { AgentId: agentId }, AuthorizationScopeKey: 'scope', Stream: true,
+      ApiFormats: ['responses'], Modules: ['Chat'] } }),
+  }) });
+  const read = () => service.agents.get(agentId, { conversation: true });
+  assert.equal((await read()).source, 'studio-deployment');
+  // A Web edit may change only metadata. Even an identical manifest must
+  // not reconnect a previous session to another platform version.
+  const firstState = f.remote.DeploymentState;
+  assert.equal((await service.agents.connect(agentId, { conversation: true })).managedIdentity.versionId, 'v1');
+  f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'metadata-only', ObservedVersionId: 'metadata-only' };
+  await assert.rejects(service.agents.connect(agentId, { conversation: true }), { code: 'DEPLOYMENT_NOT_READY' });
+  f.remote.DeploymentState = firstState;
+  await f.options.client.forAgent(agentId).update({ DeploymentType: 'ManagedRuntime', ExpectedVersionId: 'v1',
+    ManagedRuntimeConfig: { RuntimeName: 'dsh-native', RuntimeVersion: f.release.version,
+      Manifest: f.remote.Deployment.ManagedRuntimeConfig.Manifest.replace('helpful assistant', 'Web assistant') } });
+  Object.assign(agent.deployment, f.remote.Deployment, { observedVersionId: 'v2' });
+  const external = await read();
+  assert.equal(external.source, 'agentengine-managed-runtime');
+  assert.equal(external.metadata.id, agentId);
+  assert.notEqual(external.deployment.versionId, original.versionId);
+  assert.equal(external.deployment.buildId, undefined);
+  assert.deepEqual(cloudAgentModels(external), [MANAGED_CLOUD_MODEL]);
+  assert.equal((await service.get(id)).platformVersionId, 'v1');
+  await assert.rejects(service.agents.connect(agentId), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
+  assert.equal((await service.refresh(id)).state, 'ACTION_REQUIRED');
+  assert.equal((await read()).deployment.versionId, external.deployment.versionId);
+  agent.metadata.id = 'ar-other';
+  await assert.rejects(read(), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
+  agent.metadata.id = agentId;
+  agent.deployment.RuntimeConfig.ManifestSha256 = '0'.repeat(64);
+  await assert.rejects(read(), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
+  f.values.cloudAccessKey = 'other-account';
+  await assert.rejects(read(), { code: 'DEPLOYMENT_AGENT_NOT_FOUND' });
+});
+
+test('a recovered draft may create again only with its original scoped deletion receipt (#24405)', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const { id: deploymentId } = await f.service.create(f.request);
+  await f.settled();
+  await f.service.refresh(deploymentId);
+  const localStore = createAgentStore({ storeDir: join(f.root, 'agents') });
+  const source = { cloudAgentId: f.remote.Basic.AgentId, deploymentId };
+  await localStore.restoreDraft(await f.service.draftRestoreSource(source));
+  const { metadata } = await localStore.get(agentId);
+  const service = createStudioDeployments({ ...f.options, localStore });
+  const prepare = () => service.preparePublication({ agentId, revision: metadata.revision });
+  await assert.rejects(prepare(), { code: 'PUBLICATION_TARGET_REQUIRED' });
+  assert.equal((await service.remove(deploymentId)).state, 'DELETED');
+  f.values.cloudAccessKey = 'other-account';
+  await assert.rejects(prepare(), { code: 'PUBLICATION_TARGET_REQUIRED' });
+  f.values.cloudAccessKey = 'test-ak';
+  const preview = await prepare();
+  assert.equal(preview.deploymentId, null);
+  assert.equal(preview.comparison.running, null);
+  assert.deepEqual((await localStore.get(agentId)).metadata.restoreSource, metadata.restoreSource);
 });
 
 test('a deleted cloud target is retired before a publication can be recreated', async t => {

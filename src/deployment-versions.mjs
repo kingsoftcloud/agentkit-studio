@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { DSH_MANIFEST_FORMAT, parseManagedRuntimeManifest } from './managed-runtime-manifest.mjs';
 import { portableError, sha256 } from './portable-resources.mjs';
 
-export const pendingRollout = record => ['PREPARED', 'UPLOADING', 'APPLYING', 'UNKNOWN'].includes(record.rollout?.status);
+export { pendingRollout } from './agent-workbench-status.mjs';
 
 /**
  * Whether a cloud call failed because the Agent no longer exists.

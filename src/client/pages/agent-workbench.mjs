@@ -1,7 +1,7 @@
 import { authoringResources } from './agent-authoring-resources.mjs';
 import { createObservationSessions } from './observation-sessions.mjs';
 import { expertPortrait } from '../components/template-symbols.mjs';
-import { agentPublicationStatus, isDeploymentTarget, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
+import { agentPublicationStatus, canChatWithExternalVersion, isDeploymentTarget, localPublicationStatus, requiresRestoreTarget, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { isManagedRuntimeType } from '../../runtime-types.mjs';
 import { ksxcUsesCloudAuth } from '../../ksxc-auth-env.mjs';
 import { createExpandableText } from '../components/expandable-text.mjs';
@@ -282,7 +282,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const revision = local?.metadata?.revision;
     const reviewedBuildId = currentBuild?.id;
     const currentIntent = deliveryIntent?.guided?.revision === revision ? deliveryIntent : null;
-    const requireTargetSelection = detail?.cloudStatus !== 'not-linked' || Boolean(local?.metadata?.restoreSource?.cloudAgentId);
+    const requireTargetSelection = detail?.cloudStatus !== 'not-linked' || requiresRestoreTarget(local?.metadata?.restoreSource, detail.deployments || []);
     const localDelivery = useMemo(() => ({
       tab: 'delivery', agentId: localId, section: 'build', ...(requireTargetSelection ? { requireTargetSelection } : {}), ...(selectedId ? { deploymentId: selectedId } : {}), ...(currentIntent || {}),
     }), [localId, selectedId, currentIntent, requireTargetSelection]);
@@ -290,7 +290,9 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const watchKey = deploymentWatchKey(targets);
     const pendingManagedRollout = target?.deploymentType === 'ManagedRuntime' && !['READY', 'AVAILABLE_UPDATING'].includes(target.state);
     const cloudOnlyKsxc = view === 'local' && runtime === 'ksxc' && ksxcUsesCloudAuth(displayLocal?.spec?.runtime?.authMode);
-    const canChat = verified && (view === 'local' ? localId && !cloudOnlyKsxc : cloudId && !pendingManagedRollout && !versionChanged && !publishing && cloud?.deployment?.available !== false);
+    const chatVersionReady = versionChanged ? canChatWithExternalVersion(target, cloud) : !pendingManagedRollout;
+    const canChat = verified && (view === 'local' ? localId && !cloudOnlyKsxc
+      : cloudId && chatVersionReady && !publishing && cloud?.deployment?.available !== false);
     const watchCloud = awaitingRollback || Boolean(verified && cloud && publishing);
     useEffect(() => {
       if (!visible || (!verified && !watchCloud) || !hostRemote.refreshDeployment) return;
@@ -376,7 +378,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         setDeliveryReview({ revision, deploymentId: null, sourceCloudAgentId: cloudId });
         return;
       }
-      if (!deliveryTargets.length && (detail?.cloudStatus !== 'not-linked' || targets.length || local?.metadata?.restoreSource?.cloudAgentId)) {
+      if (!deliveryTargets.length && (requireTargetSelection || targets.length)) {
         setActionError('当前无法确认原部署目标，请核对账号、区域和部署记录后再发布。');
         return;
       }

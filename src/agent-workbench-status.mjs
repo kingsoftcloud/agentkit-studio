@@ -2,10 +2,20 @@ const ready = new Set(['READY', 'RUNNING', 'AVAILABLE', 'AVAILABLE_UPDATING']);
 const publishing = new Set(['PREPARED', 'UPLOADING', 'UPLOADED', 'CREATING', 'PROVISIONING', 'CONFIGURING', 'TOKEN_PENDING', 'STARTING', 'UPDATING']);
 const uncertain = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDATE_UNKNOWN', 'DELETE_UNKNOWN', 'ACTION_REQUIRED']);
 
+export const pendingRollout = record => ['PREPARED', 'UPLOADING', 'APPLYING', 'UNKNOWN'].includes(record.rollout?.status);
+
 // A definite create failure with no remote instance is history, not a target.
 // Uncertain creates and failures with a remote ID must still block a new create.
 export function isDeploymentTarget(record) {
   return record.state !== 'DELETED' && (record.state !== 'FAILED' || Boolean(record.cloudAgentId));
+}
+
+// Keep restore provenance. Only the original deployment's confirmed deletion
+// in this draft's current credential scope releases its target requirement.
+export function requiresRestoreTarget(source, scopedReceipts) {
+  if (!source?.cloudAgentId) return false;
+  return !source.deploymentId || !scopedReceipts.some(row => row.id === source.deploymentId
+    && row.cloudAgentId === source.cloudAgentId && row.state === 'DELETED');
 }
 
 // A public receipt's root platformVersionId describes the initial deployment.
@@ -19,6 +29,22 @@ export function servingVersionChanged(record, cloudAgent) {
   const serving = cloudAgent?.deployment?.observedVersionId;
   const expected = receiptPlatformVersionId(record);
   return Boolean(serving && expected && serving !== expected);
+}
+
+// GetAgent exposes an observed version only when Ready and Desired == Observed.
+// A Web deployment can serve chat without a matching Studio build. A rollback
+// into our own history still waits for full deployment verification.
+export function canChatWithExternalVersion(record, cloudAgent) {
+  const serving = cloudAgent?.deployment?.observedVersionId;
+  // An explicit receipt refresh after a Web edit marks the local build as
+  // mismatched. This still forbids management through that build.
+  const staleBuild = record?.state === 'ACTION_REQUIRED' && record.failure?.code === 'DEPLOYMENT_PROVENANCE_MISMATCH';
+  return Boolean(servingVersionChanged(record, cloudAgent) && (record.state === 'READY' || staleBuild) && !pendingRollout(record)
+    && record.deploymentType === 'ManagedRuntime' && record.cloudAgentId === cloudAgent.metadata?.id
+    && cloudAgent.managedRuntime && cloudAgent.source === 'agentengine-managed-runtime'
+    && record.runtime === cloudAgent.spec?.runtime?.type && record.name === cloudAgent.metadata.name
+    && cloudAgent.metadata.status === 'RUNNING' && cloudAgent.deployment.available === true
+    && serving !== record.platformVersionId && !record.versions?.some(item => item.platformVersionId === serving));
 }
 
 export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStatus, publicationFailed }) {

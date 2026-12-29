@@ -1,4 +1,5 @@
-import { verifyCloudChatBootstrap, cloudChatError as chatError, cloudAgentIdFromSessionPreset, cloudRouteUnavailable } from '../../cloud-chat-contract.mjs';
+import { PLATFORM_VERSION_PREFIX, verifyCloudChatBootstrap, cloudChatError as chatError,
+  cloudAgentIdFromSessionPreset, cloudRouteUnavailable } from '../../cloud-chat-contract.mjs';
 import { isDshUserInput } from '../../providers/dsh-messages.mjs';
 import { dshPresetId } from '../../agent-preset-admission.mjs';
 import { deploymentSessionId } from '../../deployment-agents.mjs';
@@ -42,19 +43,23 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
     if (route?.config?.agentId !== agentId || route.config.local !== false) throw cloudRouteUnavailable();
 
     const deployments = await deploymentAgents();
+    const external = route.config.source === 'agentengine-managed-runtime'
+      && typeof route.config.cloudVersionId === 'string' && route.config.cloudVersionId.startsWith(PLATFORM_VERSION_PREFIX);
     let linked;
-    try { linked = await deployments.get(agentId); }
+    try { linked = await deployments.get(agentId, { conversation: external, signal }); }
     catch (error) {
       if (error?.code === 'DEPLOYMENT_ACCOUNT_CHANGED') throw chatError(error.code, error.message, 'authorization', error.requestId);
       if (error?.code !== 'DEPLOYMENT_AGENT_NOT_FOUND') throw error;
     }
+    if (external && (!linked?.managedRuntime || linked.source !== route.config.source
+      || linked.deployment?.versionId !== route.config.cloudVersionId || linked.spec?.runtime?.type !== route.config.runtime)) throw cloudRouteUnavailable();
     if (linked) {
       const version = linked.deployment?.versionId;
       const expected = dshPresetId(agentId, linked.metadata?.revision, version === 'initial' ? '' : version);
       if (linked.metadata?.id !== agentId || presetId !== expected || linked.deployment?.available !== true) throw cloudRouteUnavailable();
       // Studio deployments own a separate runtime credential and read back
       // the running identity. KSXC still executes through the RunAgent Action.
-      if (linked.spec?.runtime?.type !== 'ksxc') {
+      if (!external && linked.spec?.runtime?.type !== 'ksxc') {
         let connection, bootstrap;
         try { connection = await deployments.connect(agentId, { conversation: true, signal, onVerified: info => { bootstrap = info; } }); }
         catch (error) {
