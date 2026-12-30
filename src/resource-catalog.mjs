@@ -1,3 +1,5 @@
+import { legacyKingsoftDefault } from './model-route.mjs';
+
 /** One bounded catalog contract for gateway models and merged local/cloud resources. */
 export function paginateResources(items, query = {}, metadata = {}) {
   const kind = String(query.kind || '');
@@ -80,7 +82,13 @@ export async function listStudioResources({ query = {}, models, localMcpStore, s
       resourceId: item.id, name: item.name || item.id, source: '模型网关', status: 'available', kind,
       contract: { model: item.id, input: item.input, ...(!query.profileId ? connection(defaultProfile) : {}) },
     }));
-    return paginateResources([...configured,...gateway.filter(item=>!configured.some(profile=>profile.resourceId===item.resourceId))], query, { source: 'model-gateway', defaultModel: catalog.defaultModel, ...(warnings.length ? {warnings} : {}) });
+    const legacyDefault = legacyKingsoftDefault(settings.modelProfiles || []);
+    return paginateResources([...configured, ...gateway.filter(item => !configured.some(profile => profile.resourceId === item.resourceId))], query, {
+      source: 'model-gateway', defaultModel: catalog.defaultModel,
+      ...(defaultProfile ? { defaultProfileId: defaultProfile.id } : {}),
+      ...(legacyDefault ? { legacyDefaultProfileId: legacyDefault.id } : {}),
+      ...(warnings.length ? { warnings } : {}),
+    });
   }
   const local = query.source === 'cloud' ? [] : kind === 'mcp' ? await localMcpStore.list({ limit: Infinity }) : (await skillDiscovery.listInstalled()).items;
   let cloud = [], warnings = [];

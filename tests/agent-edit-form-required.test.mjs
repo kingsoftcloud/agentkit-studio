@@ -104,3 +104,44 @@ test('creating with a blank description still applies the local-creation default
   assert.ok(form.captured.create, 'the create went through');
   assert.equal(form.captured.create.description, '由 AgentKit Studio 本地创建');
 });
+
+function editModels(bindings) {
+  const initialAgent = localDraft();
+  initialAgent.spec.runtime.type = 'dsh-native';
+  initialAgent.spec.bindings = bindings;
+  const captured = {};
+  const hostRemote = {
+    resources: async ({ kind }) => kind === 'model' ? { defaultModel: 'flash', defaultProfileId: 'primary', items:
+      ['primary', 'alternate'].map(id => ({ resourceId: id, name: 'Flash', status: 'configured',
+        contract: { provider: 'ksyun', model: 'flash', profileId: id, connectionId: 'key-' + id, connectionName: id } })) } : { items: [] },
+    updateAgent: async (id, spec) => { captured.spec = spec; return { metadata: { id } }; },
+  };
+  const form = formHarness({ layout: 'workbench', initialAgent, onCreated() {} }, { captured, hostRemote });
+  return { ...form, field: label => form.render().find(node => node.props['aria-label'] === label),
+    button: label => form.find(form.render(), form.byText(label)) };
+}
+
+test('editing legacy references restores the bound Starflow connection and can remove a retired alternative', async () => {
+  const form = editModels({ modelProfileIds: [{ resourceId: 'alternate' }, { id: 'retired' }, 'primary'] });
+  form.render(); await form.flush();
+  assert.equal(form.field('模型来源').props.value, '通过星流 API-Key 选择');
+  assert.equal(form.field('星流 API-Key').props.value, 'key-alternate');
+  assert.equal(form.field('默认模型').props.value, 'alternate');
+  assert.ok(form.render().some(node => node.children.some(value => typeof value === 'string' && value.includes('备用模型 retired'))));
+  form.button('移除绑定').props.onClick();
+  await form.button('确定').props.onClick();
+  assert.equal(form.captured.spec.bindings.modelProfileId, 'alternate');
+  assert.deepEqual(form.captured.spec.bindings.modelProfileIds, ['alternate', 'primary']);
+});
+
+test('a missing primary needs an explicit replacement and is not saved as a hidden alternative', async () => {
+  const form = editModels({ modelProfileId: 'retired', modelProfileIds: ['retired', 'alternate'] });
+  form.render(); await form.flush();
+  assert.equal(form.button('确定').props.disabled, true);
+  assert.equal(form.field('模型来源').props.value, '');
+  form.field('模型来源').props.onChange({ target: { value: '通过星流 API-Key 选择' } });
+  assert.equal(form.field('星流 API-Key').props.value, 'key-primary');
+  assert.equal(form.button('确定').props.disabled, false);
+  await form.button('确定').props.onClick();
+  assert.deepEqual(form.captured.spec.bindings.modelProfileIds, ['primary', 'alternate']);
+});

@@ -45,7 +45,7 @@ description: "246 个错误码。前 30 项列出处理建议，其余按 44 个
 | `TEAM_TEMPLATE_INVALID` | `src/team-template-audit.mjs:53` | 检查 `kind`、`id`、`version` 与必填文本 |
 | `TEAM_TEMPLATE_ROLE_INVALID` | `src/team-template-contract.mjs:59` | `roles[0].name` 必须是 `lead`，角色名不可重复 |
 | `TEAM_RUNTIME_UNAVAILABLE` | `src/studio-team-runtime.mjs:105` | 角色运行时只能选 `dsh-native` 或 `harness` |
-| `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:583` | 先对账云端状态，再决定重试 |
+| `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:593` | 先对账云端状态，再决定重试 |
 | `DEPLOYMENT_UPDATE_INTERRUPTED` | `src/deployment-rollouts.mjs:365` | 同上；不要连续重试更新 |
 | `SESSION_NOT_FOUND` | `src/host/routes/sessions.mjs:27` | 确认 `sessionId` 属于当前 Host |
 | `SESSION_ID_INVALID` | `src/prompt-prediction/host.mjs:204` | `sessionId` 不能为空 |
@@ -66,10 +66,10 @@ description: "246 个错误码。前 30 项列出处理建议，其余按 44 个
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
 | `CLOUD` | 26 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:32` |
-| `OTHER` | 24 | 未归入命名空间的独立错误码。 | `src/agent-preset-admission.mjs:434` |
-| `STUDIO` | 23 | Studio 宿主与路由。 | `src/agent-preset-admission.mjs:194` |
+| `OTHER` | 24 | 未归入命名空间的独立错误码。 | `src/agent-preset-admission.mjs:430` |
+| `STUDIO` | 23 | Studio 宿主与路由。 | `src/agent-preset-admission.mjs:190` |
 | `MODEL` | 14 | 模型目录、端点与凭证。 | `src/host/services/native-model-settings.mjs:140` |
-| `NATIVE` | 12 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:107` |
+| `NATIVE` | 12 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:103` |
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |
 | `SKILL` | 11 | Skill 下载、授权与运行。 | `src/host/routes/resources.mjs:37` |
 | `INVALID` | 9 | 入参校验。 | `src/agent-catalog.mjs:18` |
@@ -82,7 +82,7 @@ description: "246 个错误码。前 30 项列出处理建议，其余按 44 个
 | `SESSION` | 5 | 会话标识与导出。 | `src/host/routes/sessions.mjs:19` |
 | `TEMPLATE` | 5 | 专家模板服务。 | `src/public-template-catalog.mjs:22` |
 | `AUTOMATION` | 4 | 自动化任务执行。 | `src/native-automation-runner.mjs:23` |
-| `DSH` | 4 | DSH 基座与插件索引。 | `src/agent-preset-admission.mjs:457` |
+| `DSH` | 4 | DSH 基座与插件索引。 | `src/agent-preset-admission.mjs:453` |
 | `EVALUATION` | 4 | 评测目标与执行。 | `src/host/routes/evaluations.mjs:15` |
 | `RESOURCE` | 4 | 资源目录与适配器。 | `src/host/services/optional-resource.mjs:10` |
 | `RESPONSES` | 4 | Responses 协议投影。 | `src/frozen-build-runtime.mjs:104` |
@@ -93,7 +93,7 @@ description: "246 个错误码。前 30 项列出处理建议，其余按 44 个
 | `CREDENTIAL` | 3 | 凭证引用与取值。 | `src/host/routes/credentials.mjs:31` |
 | `MEMORY` | 3 | 记忆库写入结果。 | `src/memory-identity.mjs:53` |
 | `UPSTREAM` | 3 | 上游流式传输。 | `src/model-proxy-handler.mjs:237` |
-| `BUILD` | 2 | 构建与冻结运行时。 | `src/agent-preset-admission.mjs:439` |
+| `BUILD` | 2 | 构建与冻结运行时。 | `src/agent-preset-admission.mjs:435` |
 | `HISTORY` | 2 | 原生会话的请求历史。 | `src/native-request-history.mjs:18` |
 | `REQUEST` | 2 | 请求体与取消。 | `src/model-proxy-handler.mjs:77` |
 | `RUN` | 2 | 运行标识。 | `src/providers/dsh-runtime.mjs:45` |

@@ -1,4 +1,4 @@
-import { dshModelRoute } from '../../model-route.mjs';
+import { boundModelIds, dshModelRoute } from '../../model-route.mjs';
 import { ksxcAgentPreference } from './ksxc.mjs';
 import { cloudAgentModels } from '../../cloud-chat-contract.mjs';
 
@@ -23,8 +23,7 @@ export function createAgentModelSelection({ models, agentStorePromise, codexMode
       if (local && agent?.spec?.runtime?.type === 'codex') return selectCodexAgentModel(agent, { models, catalog: codexModels });
       const settings = { values: await models.settings() };
       const configured = dshModelSelection(agent, settings);
-      const bindings = agent?.spec?.bindings || {}, first = bindings.modelProfileIds?.[0];
-      const id = bindings.modelProfileId || (typeof first === 'string' ? first : first?.resourceId);
+      const [id] = boundModelIds(agent?.spec?.bindings);
       if (configured) return configured;
       if (!local || !id) {
         // A Team role blueprint may intentionally omit a model binding (for

@@ -79,19 +79,38 @@ export function createAuthoringTools({ directory = join(process.env.AGENTKIT_HOM
     }
     return draft;
   }
-  async function catalog(remote, kind, query = '') {
-    const result = await remote.resources(new URLSearchParams({ kind, limit: '100', query }).toString());
-    return (result?.items || []).map(item => ({ resourceId: item.resourceId, name: item.displayName || item.name || item.resourceId }));
+  function catalog(remote, { kind, query = '', limit = 100, cursor = '' }) {
+    return remote.resources(new URLSearchParams({ kind, limit, query, cursor }).toString());
+  }
+  async function validateBindings(remote, kind, ids, signal) {
+    const pending = new Set(ids), found = new Map();
+    let cursor;
+    while (pending.size) {
+      signal?.throwIfAborted();
+      const page = await catalog(remote, { kind, cursor });
+      for (const item of page.items) {
+        if (!item.disabled && pending.delete(item.resourceId)) found.set(item.resourceId, item);
+      }
+      if (!page.nextCursor || page.nextCursor === cursor) break;
+      cursor = page.nextCursor;
+    }
+    if (pending.size) fail('RESOURCE_NOT_FOUND', `Read the ${kind} catalog and correct the selected resource IDs.`);
+    return found;
   }
   return [
     {
       name: 'studio_agent_resources',
       description: 'List configured Studio model profiles or actual MCP and Skill IDs before binding an Agent draft. Use the exact resource ID from this tool. This tool does not expose credentials. Knowledge/memory and cloud deployment are not handled by these authoring tools yet; do not claim they were bound or deployed.',
-      parameters: { ...objectSchema({ kind: { type: 'string', enum: KINDS }, query: { type: 'string' } }), required: ['kind'] },
+      parameters: { ...objectSchema({ kind: { type: 'string', enum: KINDS }, query: { type: 'string' },
+        limit: { type: 'integer', minimum: 1, maximum: 200 }, cursor: { type: 'string', description: 'Use nextCursor with the same kind and query.' },
+      }), required: ['kind'] },
       output,
       async execute(args, exec) {
         if (!KINDS.includes(args.kind)) fail('RESOURCE_KIND_UNSUPPORTED', 'Choose model, mcp or skill.');
-        return { items: await catalog(await resolveRemote(exec.signal), args.kind, args.query || '') };
+        const page = await catalog(await resolveRemote(exec.signal), args);
+        return { items: page.items.filter(item => !item.disabled).map(item => ({
+          resourceId: item.resourceId, name: item.displayName || item.name || item.resourceId,
+        })), ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
       },
       presentCall: () => ({ card: 'generic', title: '读取 Agent 可用资源', kind: 'read' }),
     },
@@ -136,11 +155,15 @@ export function createAuthoringTools({ directory = join(process.env.AGENTKIT_HOM
           const draft = state.draft;
           if (!draft.name || !draft.systemPrompt || !draft.modelProfileIds.length) fail('DRAFT_INCOMPLETE', 'Set name, systemPrompt and at least one catalog model ID.');
           const remote = await resolveRemote(exec.signal);
-          for (const [kind, key] of [['model', 'modelProfileIds'], ['mcp', 'mcpResourceIds'], ['skill', 'skillResourceIds']]) {
-            if (!draft[key].length) continue;
-            const available = new Set((await catalog(remote, kind)).map(item => item.resourceId));
-            if (draft[key].some(id => !available.has(id))) fail('RESOURCE_NOT_FOUND', `Read the ${kind} catalog and correct the selected resource IDs.`);
-          }
+          await validateBindings(remote, 'model', draft.modelProfileIds, exec.signal);
+          const mcps = await validateBindings(remote, 'mcp', draft.mcpResourceIds, exec.signal);
+          await validateBindings(remote, 'skill', draft.skillResourceIds, exec.signal);
+          const mcpServers = draft.mcpResourceIds.map(resourceId => {
+            const { catalog, credentialRef, configured } = mcps.get(resourceId);
+            if (catalog !== 'custom-mcp') return { resourceId };
+            if (credentialRef && !configured) fail('MCP_CREDENTIAL_MISSING', 'Configure the MCP credential in Studio before binding it.');
+            return { resourceId, catalog, ...(credentialRef ? { credentialRef } : {}) };
+          });
           exec.signal?.throwIfAborted();
           state.status = 'creating';
           await persist(state);
@@ -151,7 +174,7 @@ export function createAuthoringTools({ directory = join(process.env.AGENTKIT_HOM
               security: { toolPolicy: 'deny-by-default', allowedPermissions: draft.runtimeType === 'harness'
                 ? ['process:host-user', ...(draft.mcpResourceIds.length ? ['network:mcp'] : [])] : [] },
               instructions: { system: draft.systemPrompt, task: draft.taskPrompt },
-              bindings: { modelProfileId: draft.modelProfileIds[0], modelProfileIds: draft.modelProfileIds, tools: [], mcpServers: draft.mcpResourceIds.map(resourceId => ({ resourceId })), skills: draft.skillResourceIds.map(resourceId => ({ resourceId })),
+              bindings: { modelProfileId: draft.modelProfileIds[0], modelProfileIds: draft.modelProfileIds, tools: [], mcpServers, skills: draft.skillResourceIds.map(resourceId => ({ resourceId })),
                 ...(draft.runtimeType === 'harness' ? { policyTemplate: 'strict', nativeAgentPolicy: {
                   contract: NATIVE_AGENT_POLICY_CONTRACT, mode: 'strict', rules: {} } } : {}) },
             } });

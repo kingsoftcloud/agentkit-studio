@@ -518,3 +518,15 @@ test('tampering both inner agent-bundle and outer portable with full identity re
     await assert.rejects(importPortableBundle(tamperArchive(opts), join(f.root, `full-tamper-${label}`)), { code: 'PORTABLE_BUNDLE_INVALID' }, `import: ${label}`);
   }
 });
+
+test('managed Skill bundles need only the primary model while portable export still validates alternatives', async t => {
+  const f = await fixture(t, { bindings: { modelProfileIds: ['configured-model', { resourceId: 'retired' }] } });
+  const resolve = f.models.profile;
+  f.models.profile = async id => {
+    if (id === 'retired') throw Object.assign(new Error('unavailable'), { code: 'MODEL_NOT_FOUND' });
+    return resolve(id);
+  };
+  const prepared = await f.portable.prepare(f.agentId, f.record.id, { managed: true });
+  assert.equal(prepared.modelCount, 1);
+  await assert.rejects(f.portable.prepare(f.agentId, f.record.id), { code: 'MODEL_NOT_FOUND' });
+});

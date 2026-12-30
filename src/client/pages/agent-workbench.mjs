@@ -1,4 +1,5 @@
 import { reportFailure } from '../components/action-error.mjs';
+import { boundModelIds } from '../../model-route.mjs';
 import { authoringResources } from './agent-authoring-resources.mjs';
 import { createObservationSessions } from './observation-sessions.mjs';
 import { expertPortrait } from '../components/template-symbols.mjs';
@@ -119,7 +120,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const bindings = spec.bindings || {};
     const runtime = spec.runtime?.type;
     const resources = (bindings.plugins || []).map(plugin => plugin.config?.binding?.resource).filter(Boolean);
-    const modelId = bindings.modelProfileId || bindings.modelProfileIds?.[0];
+    const [modelId] = boundModelIds(bindings);
     const modelResource = modelResources?.find(resource => resource.resourceId === modelId);
     const model = spec.model || modelResource?.contract?.model || modelResource?.name || modelId;
     const remote = metadata.local === false;

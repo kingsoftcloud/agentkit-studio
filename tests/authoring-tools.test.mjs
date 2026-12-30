@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createModelService } from '../src/model-service.mjs';
+import { useNativeModelConfiguration } from '../src/host/services/native-model-settings.mjs';
+import { createAuthoringServices } from '../src/host/services/authoring.mjs';
 import { createAuthoringTools } from '../src/authoring-tools.mjs';
 
 async function fixture(t) {
@@ -107,4 +110,60 @@ test('ambiguous commit failure is not automatically retried', async t => {
   await assert.rejects(tools.get('studio_agent_create').execute({ expectedRevision: 1, confirm: true }, exec), /CREATE_OUTCOME_UNKNOWN/);
   await assert.rejects(make().get('studio_agent_create').execute({ expectedRevision: 1, confirm: true }, exec), /CREATE_OUTCOME_UNKNOWN/);
   assert.equal(requests, 1);
+});
+
+test('authoring searches the live native profiles and paginates by wire ID without exposing credentials', async t => {
+  const { remote, make, exec } = await fixture(t);
+  const legacy = [{ id: 'old', provider: 'ksyun', baseUrl: 'https://kspmas.ksyun.com/v1', modelName: 'old' }];
+  const documents = [{ ns: 'llm-pi-ai', user: { providers: {
+    gateway: { baseURL: 'https://models.test/v1', api: 'openai-responses', apiKeyEnv: 'TEST_KEY', models: [
+      { id: 'flash-1214', name: 'Flash' }, { id: 'pro-1214', name: 'Pro' }, { id: 'other' }, { id: 'hidden-1214' },
+    ] },
+    empty: { baseURL: 'https://empty.test/v1', api: 'openai-responses', models: [{ id: 'no-key-1214' }] },
+  } } }, { ns: 'agentkit-model-registry', user: { disabled: { gateway: ['hidden-1214'] } } }];
+  const credentials = { describe: async key => ({ configured: key === 'TEST_KEY' }),
+    resolve: async key => key === 'TEST_KEY' ? { value: 'private-fixture' } : undefined };
+  const configuration = useNativeModelConfiguration({
+    resolve: async () => ({ values: { modelProfiles: legacy } }), describe: async () => ({ modelProfiles: legacy }),
+  }, { credentials, settings: () => ({ describe: () => documents }) });
+  const models = createModelService({ configuration, credentials });
+  const host = createAuthoringServices({ getModels: () => models });
+  remote.resources = (await host.authoringRemoteFactory(exec.signal)).resources;
+  const list = args => make().get('studio_agent_resources').execute({ kind: 'model', ...args }, exec);
+  const first = await list({ query: '1214', limit: 1 });
+  assert.ok(first.nextCursor);
+  const second = await list({ query: '1214', cursor: first.nextCursor });
+  assert.equal(second.nextCursor, undefined);
+  assert.deepEqual([...first.items, ...second.items].map(item => item.name), ['Flash', 'Pro']);
+  assert.match(first.items[0].resourceId, /^dsh-/);
+  assert.deepEqual((await list({ query: 'old' })).items, []);
+  assert.deepEqual((await list({ query: 'FLASH' })).items, first.items);
+  assert.deepEqual(Object.keys(first.items[0]), ['resourceId', 'name']);
+  documents[0].user.providers.gateway.models.shift();
+  assert.deepEqual((await list({ query: '1214' })).items, second.items);
+});
+
+test('authoring binds later pages, local MCPs and configured custom MCPs with a host-only credential reference', async t => {
+  const { remote, make, exec, writes } = await fixture(t);
+  const models = {
+    settings: () => ({ modelProfiles: Array.from({ length: 101 }, (_, i) => ({ id: 'model-' + i })) }),
+    profile: async id => ({ id }),
+  };
+  const host = createAuthoringServices({ getModels: () => models,
+    localMcpStorePromise: Promise.resolve({ list: () => [{ resourceId: 'local', name: 'Local' }] }),
+    serverClientPromise: Promise.resolve({ customMcpServers: async () => [
+      { resourceId: 'cloud', name: 'Cloud', catalog: 'custom-mcp', credentialRef: 'PRIVATE_REF', configured: true },
+    ] }),
+  });
+  remote.resources = (await host.authoringRemoteFactory(exec.signal)).resources;
+  const tools = make();
+  const result = await tools.get('studio_agent_resources').execute({ kind: 'mcp' }, exec);
+  assert.deepEqual(result.items, [{ resourceId: 'local', name: 'Local' }, { resourceId: 'cloud', name: 'Cloud' }]);
+  await tools.get('studio_agent_draft').execute({ expectedRevision: 0, patch: {
+    name: '助手', systemPrompt: '帮助用户', modelProfileIds: ['model-100'], mcpResourceIds: ['local', 'cloud'],
+  } }, exec);
+  await tools.get('studio_agent_create').execute({ expectedRevision: 1, confirm: true }, exec);
+  assert.deepEqual(writes[0].spec.bindings.mcpServers, [
+    { resourceId: 'local' }, { resourceId: 'cloud', catalog: 'custom-mcp', credentialRef: 'PRIVATE_REF' },
+  ]);
 });

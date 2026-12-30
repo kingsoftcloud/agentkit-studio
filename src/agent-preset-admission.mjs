@@ -21,7 +21,7 @@ import { isRoutableRuntimeType, isNativeTurnRuntimeType } from './runtime-contra
 import { cloudAgentModels, CLOUD_PROVIDER } from './cloud-chat-contract.mjs';
 import { CODEX_PROVIDER } from './providers/codex-models.mjs';
 import { ksxcUsesCloudAuth } from './ksxc-auth-env.mjs';
-import { dshModelRoute, isNativeModelProfileId, legacyKingsoftDefault } from './model-route.mjs';
+import { boundModelIds, dshModelRoute, isNativeModelProfileId, legacyKingsoftDefault } from './model-route.mjs';
 
 export { dshModelRoute } from './model-route.mjs';
 
@@ -55,11 +55,7 @@ function bindingValueCount(value) {
 }
 
 function modelProfileIds(agent = {}) {
-  const bindings = agent?.spec?.bindings && typeof agent.spec.bindings === 'object'
-    ? agent.spec.bindings : {};
-  const values = Array.isArray(bindings.modelProfileIds) ? bindings.modelProfileIds : [];
-  return [...new Set([bindings.modelProfileId, ...values].map(value =>
-    typeof value === 'string' ? value : value?.resourceId || value?.id).filter(Boolean).map(String))];
+  return boundModelIds(agent?.spec?.bindings || {});
 }
 
 /**
