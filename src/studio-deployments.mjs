@@ -451,8 +451,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     if (!record) throw portableError('DEPLOYMENT_NOT_FOUND', '部署记录不存在');
     const { values } = await configuration.resolve();
     if (!credentialScopes(values).includes(record.plan.credentialScope)) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '当前云端凭证或环境与部署记录不同，请切回原配置后管理');
-    // Only previews can trigger the serialized refresh. The apply path already
-    // holds this deployment's lock and must validate the confirmed version.
+    // Preview only. Apply already holds the lock needed by refresh().
     if (refreshInitial && awaitingInitialVersion(record)) {
       await refresh(id);
       return owned(id);
@@ -469,11 +468,8 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         try { verifyDeploymentRemote(result, { ...record, plan: record.rollout.plan }); return result; }
         catch (rolloutError) { if (!repair || !record.rollout.repair) throw rolloutError; }
       }
-      // The update preview and its rollout are the only paths that may write a
-      // drifted declaration back onto the cloud Agent. Without this branch a
-      // receipt parked in ACTION_REQUIRED answers "用所选版本修复" with the very
-      // mismatch it exists to repair, so the deployment stays unmanageable until
-      // the operator deletes it. Identity is still proven against the cloud Agent.
+      // An explicit repair may replace a changed declaration after proving
+      // the Agent identity. Normal updates still need the frozen declaration.
       if (repair && (record.state === 'ACTION_REQUIRED' || record.rollout?.repair === true) && error?.code === 'DEPLOYMENT_PROVENANCE_MISMATCH') {
         verifyDeploymentIdentity(result, record);
         return result;

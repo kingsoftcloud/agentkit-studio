@@ -435,7 +435,14 @@ test('an external version binds a new managed conversation, never the frozen pub
       ApiFormats: ['responses'], Modules: ['Chat'] } }),
   }) });
   const read = () => service.agents.get(agentId, { conversation: true });
-  assert.equal((await read()).source, 'studio-deployment');
+  const store = createDeploymentStore({ storeDir: f.options.storeDir });
+  await store.update(id, { platformVersionId: undefined, manifestSha256: undefined });
+  const beforeReceipt = await read();
+  assert.equal(beforeReceipt.source, 'studio-deployment');
+  assert.equal((await service.refresh(id)).platformVersionId, 'v1');
+  const afterReceipt = await read();
+  assert.equal(afterReceipt.source, beforeReceipt.source);
+  assert.equal(afterReceipt.deployment.versionId, beforeReceipt.deployment.versionId);
   // A Web edit may change only metadata. Even an identical manifest must
   // not reconnect a previous session to another platform version.
   const firstState = f.remote.DeploymentState;
@@ -466,7 +473,6 @@ test('an external version binds a new managed conversation, never the frozen pub
   assert.equal((await service.refresh(id)).state, 'ACTION_REQUIRED');
   assert.equal((await read()).deployment.versionId, external.deployment.versionId);
   // Older workspaces may have missed the initial receipt before the Web edit.
-  const store = createDeploymentStore({ storeDir: f.options.storeDir });
   await store.update(id, { platformVersionId: undefined, manifestSha256: undefined });
   assert.equal((await read()).deployment.versionId, external.deployment.versionId);
   assert.equal((await service.get(id)).platformVersionId, undefined);

@@ -116,8 +116,13 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     }
     const cloud = await (await serverClientPromise).getAgent(agentId, { workbenchDetail: true, signal }, config);
     const serving = cloud.deployment?.observedVersionId;
+    const expected = receiptPlatformVersionId(receipt);
+    // Keep the original session route stable while the initial receipt catches
+    // up. A different declaration must be admitted as an independent version.
     if (cloud.metadata?.id === agentId && cloud.metadata.name === receipt.name
-      && (!serving || serving === receiptPlatformVersionId(receipt))) return project(record);
+      && (!serving || serving === expected || (!expected && managedRuntimeReceipt({ Deployment: cloud.deployment }, currentDeployment(record).plan)))) {
+      return project(record);
+    }
     const runtime = cloud.deployment?.RuntimeConfig;
     const manifest = cloud.deployment?.ManagedRuntimeConfig?.Manifest;
     if (!canChatWithExternalVersion(receipt, cloud) || runtime?.Name !== receipt.runtime
