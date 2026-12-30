@@ -105,13 +105,13 @@ test('creating with a blank description still applies the local-creation default
   assert.equal(form.captured.create.description, '由 AgentKit Studio 本地创建');
 });
 
-function editModels(bindings) {
+function editModels(bindings, catalog) {
   const initialAgent = localDraft();
   initialAgent.spec.runtime.type = 'dsh-native';
   initialAgent.spec.bindings = bindings;
   const captured = {};
   const hostRemote = {
-    resources: async ({ kind }) => kind === 'model' ? { defaultModel: 'flash', defaultProfileId: 'primary', items:
+    resources: async ({ kind }) => kind === 'model' ? catalog || { defaultModel: 'flash', defaultProfileId: 'primary', items:
       ['primary', 'alternate'].map(id => ({ resourceId: id, name: 'Flash', status: 'configured',
         contract: { provider: 'ksyun', model: 'flash', profileId: id, connectionId: 'key-' + id, connectionName: id } })) } : { items: [] },
     updateAgent: async (id, spec) => { captured.spec = spec; return { metadata: { id } }; },
@@ -144,4 +144,17 @@ test('a missing primary needs an explicit replacement and is not saved as a hidd
   assert.equal(form.button('确定').props.disabled, false);
   await form.button('确定').props.onClick();
   assert.deepEqual(form.captured.spec.bindings.modelProfileIds, ['primary', 'alternate']);
+});
+
+test('a legacy model name restores its configured connection before a same-name row on the default gateway', async () => {
+  const form = editModels({ modelProfileId: 'flash' }, { defaultProfileId: 'profile-a', items: [
+    { resourceId: 'profile-a', contract: { model: 'other', profileId: 'profile-a', provider: 'ksyun', connectionId: 'A' } },
+    { resourceId: 'profile-b', contract: { model: 'flash', profileId: 'profile-b', provider: 'ksyun', connectionId: 'B' } },
+    { resourceId: 'flash', contract: { model: 'flash', provider: 'ksyun', connectionId: 'A' } },
+  ] });
+  form.render(); await form.flush();
+  assert.equal(form.field('星流 API-Key').props.value, 'B');
+  assert.equal(form.field('默认模型').props.value, 'profile-b');
+  await form.button('确定').props.onClick();
+  assert.deepEqual(form.captured.spec.bindings.modelProfileIds, ['profile-b']);
 });

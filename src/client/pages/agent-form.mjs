@@ -284,12 +284,17 @@ export function createAgentForm({
             // Older drafts could store a model wire ID instead of a profile.
             // Never infer a replacement connection from a label or a stale ID.
             const restore = id => {
-              if (!id || listed(id) || isNativeModelProfileId(id)) return id;
-              if (id === 'default' && directory?.legacyDefaultProfileId) return directory.legacyDefaultProfileId;
-              const matches = next.model.filter(item => item.contract?.profileId && item.contract.model === id);
-              return matches.length === 1 ? matches[0].resourceId : id;
+              if (!id || isNativeModelProfileId(id) || next.model.some(item => item.contract?.profileId === id)) return id;
+              // Match models.profile(): configured wire names take precedence
+              // over a same-named entry on the default gateway.
+              const configured = next.model.find(item => item.contract?.profileId && item.contract.model === id);
+              if (configured) return configured.resourceId;
+              return id === 'default' ? directory?.legacyDefaultProfileId || id : id;
             };
-            setSelectedModel(current => current && (editing || useLocalModel || listed(restore(current))) ? restore(current) : defaultId);
+            setSelectedModel(current => {
+              const restored = restore(current);
+              return restored && (editing || useLocalModel || listed(restored)) ? restored : defaultId;
+            });
             setSelectedModels(current => {
               const restored = [...new Set(current.map(restore))];
               if (editing || useLocalModel) return restored;
