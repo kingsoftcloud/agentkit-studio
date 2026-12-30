@@ -3,7 +3,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { DSH_MANIFEST_FORMAT, parseManagedRuntimeManifest } from './managed-runtime-manifest.mjs';
 import { portableError, sha256 } from './portable-resources.mjs';
 
-export { pendingRollout } from './agent-workbench-status.mjs';
+import { pendingRollout } from './agent-workbench-status.mjs';
+
+export { pendingRollout };
+
+// Basic.Status can be RUNNING before the initial version is observable.
+export function awaitingInitialVersion(record) {
+  return record?.state === 'READY' && record.cloudAgentId && record.plan.deploymentType === 'ManagedRuntime'
+    && !record.platformVersionId && !record.activeVersion && !pendingRollout(record);
+}
 
 // Managed DSH revokes access at acceptance and cleans up asynchronously.
 // A negative or unrelated receipt is never proof that this Agent was deleted.

@@ -82,7 +82,8 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     }
   }
   async function prepareTarget(input, exporting, adoption) {
-    const record = adoption?.record ?? await owned(String(input.deploymentId || '')), current = currentDeployment(record);
+    const record = adoption?.record ?? await owned(String(input.deploymentId || ''), { refreshInitial: exporting });
+    const current = currentDeployment(record);
     const declarative = current.plan.deploymentType === 'ManagedRuntime';
     // A failed application cannot become READY until its frozen package is repaired.
     // Still require the same owned, running cloud instance and no unresolved rollout.

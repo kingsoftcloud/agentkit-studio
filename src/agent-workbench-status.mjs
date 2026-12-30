@@ -36,15 +36,21 @@ export function servingVersionChanged(record, cloudAgent) {
 // into our own history still waits for full deployment verification.
 export function canChatWithExternalVersion(record, cloudAgent) {
   const serving = cloudAgent?.deployment?.observedVersionId;
+  const expected = receiptPlatformVersionId(record);
+  if (!serving || !record?.name || !cloudAgent.metadata?.name) return false;
+  // Without a receipt, only the signed cloud preset can describe the serving
+  // version. A known rollback still requires local verification.
+  if (serving === expected) {
+    if (record.name === cloudAgent.metadata.name) return false;
+  } else if (serving === record.platformVersionId || record.versions?.some(item => item.platformVersionId === serving)) return false;
   // An explicit receipt refresh after a Web edit marks the local build as
   // mismatched. This still forbids management through that build.
   const staleBuild = record?.state === 'ACTION_REQUIRED' && record.failure?.code === 'DEPLOYMENT_PROVENANCE_MISMATCH';
-  return Boolean(servingVersionChanged(record, cloudAgent) && (record.state === 'READY' || staleBuild) && !pendingRollout(record)
+  return Boolean((record.state === 'READY' || staleBuild) && !pendingRollout(record)
     && record.deploymentType === 'ManagedRuntime' && record.cloudAgentId === cloudAgent.metadata?.id
     && cloudAgent.managedRuntime && cloudAgent.source === 'agentengine-managed-runtime'
-    && record.runtime === cloudAgent.spec?.runtime?.type && record.name === cloudAgent.metadata.name
-    && cloudAgent.metadata.status === 'RUNNING' && cloudAgent.deployment.available === true
-    && serving !== record.platformVersionId && !record.versions?.some(item => item.platformVersionId === serving));
+    && record.runtime === cloudAgent.spec?.runtime?.type
+    && cloudAgent.metadata.status === 'RUNNING' && cloudAgent.deployment.available === true);
 }
 
 export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStatus, publicationFailed }) {

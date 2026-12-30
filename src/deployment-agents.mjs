@@ -13,7 +13,7 @@ import { frozenModels } from './frozen-models.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
 import { DSH_MANIFEST_FORMAT } from './managed-runtime-manifest.mjs';
 import { MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, PLATFORM_VERSION_PREFIX, verifyCloudChatBootstrap } from './cloud-chat-contract.mjs';
-import { canChatWithExternalVersion, receiptPlatformVersionId, servingVersionChanged } from './agent-workbench-status.mjs';
+import { canChatWithExternalVersion, receiptPlatformVersionId } from './agent-workbench-status.mjs';
 
 const available = new Set(['READY', 'AVAILABLE_UPDATING']);
 export { CLOUD_PROVIDER } from './cloud-chat-contract.mjs';
@@ -110,15 +110,21 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     const record = await getRecord(agentId);
     if (!conversation || record.plan.deploymentType !== 'ManagedRuntime' || !serverClientPromise) return project(record);
     const receipt = publicDeployment(record);
-    if (!receiptPlatformVersionId(receipt)) return project(record);
     const config = await configuration.resolve();
     if (!credentialScopes(config.values).includes(record.plan.credentialScope)) {
       throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '当前云端凭证或环境与部署记录不同，请切回原配置后重试');
     }
     const cloud = await (await serverClientPromise).getAgent(agentId, { workbenchDetail: true, signal }, config);
-    if (!servingVersionChanged(receipt, cloud)) return project(record);
-    const runtime = cloud.deployment.RuntimeConfig;
-    const manifest = cloud.deployment.ManagedRuntimeConfig?.Manifest;
+    const serving = cloud.deployment?.observedVersionId;
+    const expected = receiptPlatformVersionId(receipt);
+    // Keep the original session route stable while the initial receipt catches
+    // up. A different declaration must be admitted as an independent version.
+    if (cloud.metadata?.id === agentId && cloud.metadata.name === receipt.name
+      && (!serving || serving === expected || (!expected && managedRuntimeReceipt({ Deployment: cloud.deployment }, currentDeployment(record).plan)))) {
+      return project(record);
+    }
+    const runtime = cloud.deployment?.RuntimeConfig;
+    const manifest = cloud.deployment?.ManagedRuntimeConfig?.Manifest;
     if (!canChatWithExternalVersion(receipt, cloud) || runtime?.Name !== receipt.runtime
       || runtime.ManifestFormat !== DSH_MANIFEST_FORMAT || typeof manifest !== 'string' || !manifest
       || sha256(manifest) !== runtime.ManifestSha256) {
@@ -138,12 +144,9 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     // A console-side delete leaves this binding stale; take the operator to the
     // recoverable meaning instead of a raw GetAgent 404.
     const current = currentDeployment(record);
-    // Preproduction runtime endpoints use a private CA. Keep admission and
-    // streaming for every managed runtime — DSH Native, Codex, Harness, KSXC —
-    // on the authenticated Server transport instead of a direct TLS dial the
-    // desktop cannot trust (#23618). Identity and version checks are unchanged.
-    const signedChat = conversation && Boolean(serverClientPromise) && current.plan.environment === 'pre-online'
-      && current.plan.deploymentType === 'ManagedRuntime';
+    // Admission and streaming must use the same signed caller as ListSessions.
+    // An Agent API key authenticates the deployment, not the current subaccount.
+    const signedChat = conversation && Boolean(serverClientPromise) && current.plan.deploymentType === 'ManagedRuntime';
     let remote;
     try { remote = await detail(record, { includeApiKey: !signedChat }); }
     catch (error) {

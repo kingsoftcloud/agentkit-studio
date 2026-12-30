@@ -25,7 +25,7 @@ import { createDeploymentStore, credentialScopes } from '../src/deployment-store
 import { resolveDeploymentCredentials } from '../src/deployment-credentials.mjs';
 import { createDeploymentConversation } from '../src/deployment-conversation.mjs';
 import { AgentEngineError } from '../src/server-client.mjs';
-import { CLOUD_PROVIDER } from '../src/deployment-agents.mjs';
+import { CLOUD_PROVIDER, deploymentSessionId } from '../src/deployment-agents.mjs';
 import { sha256 } from '../src/portable-resources.mjs';
 import { createRuntimeResponsesContract } from '../src/runtime-responses-contract.mjs';
 import { createRuntimeResponsesStream } from '../src/runtime-responses-stream.mjs';
@@ -39,10 +39,10 @@ import { validateDesktopKsxcAgent } from '../src/host/services/ksxc.mjs';
 import { managedResourceBindings } from '../src/managed-resource-contract.mjs';
 import { createMcpLoopbackService } from './fixtures/mcp-loopback-service.mjs';
 
-async function fixture(t, { runtime = 'harness', deploymentType = 'Container', versionedManaged = false, credentialName = 'MODEL_KEY', bindings: bindingOverrides = {}, systemPrompt = 'You are a helpful assistant.', studioDeployment, modelProfile, createError, responseLost = false, health = true, gatewayHealth = false, authReady = true, initialStatus = 'RUNNING', uploadDelayMs = 0, customMcp, cloudMcp } = {}) {
+async function fixture(t, { environment = 'pre-online', runtime = 'harness', deploymentType = 'Container', versionedManaged = false, credentialName = 'MODEL_KEY', bindings: bindingOverrides = {}, systemPrompt = 'You are a helpful assistant.', studioDeployment, modelProfile, createError, responseLost = false, health = true, gatewayHealth = false, authReady = true, initialStatus = 'RUNNING', uploadDelayMs = 0, customMcp, cloudMcp } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'studio-deploy-')); t.after(() => rm(root, { force: true, recursive: true }));
   const agentId = 'ar-local-1234567890abcdef', cloudAgentId = 'ar-cloud-test';
-  const values = { cloudServerUrl: 'https://aicp.api.ksyun.com', cloudRegion: 'pre-online', cloudAccessKey: 'test-ak', cloudSecretKey: 'test-sk', cloudBucket: deploymentType === 'ManagedRuntime' ? '' : 'private-test' };
+  const values = { cloudServerUrl: 'https://aicp.api.ksyun.com', cloudRegion: environment === 'online' ? 'cn-beijing-6' : 'pre-online', cloudAccessKey: 'test-ak', cloudSecretKey: 'test-sk', cloudBucket: deploymentType === 'ManagedRuntime' ? '' : 'private-test' };
   const configuration = { resolve: async () => ({ values }) };
   const profile = { id: 'model', provider: 'ksyun', modelName: 'bound-model', baseUrl: 'https://model.example/v1', credentialName, apiKey: 'model-private', ...modelProfile };
   const mcp = { resourceId: 'search', endpoint: 'https://search.example/mcp', apiKey: 'search-private' };
@@ -76,7 +76,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   const built = await build.build({ agentId, revision: 2, metadata: { id: agentId, name: 'Agent', local: true, revision: 2 }, spec: { runtime: { type: runtime }, instructions: { system: systemPrompt }, bindings, ...(studioDeployment ? { studioDeployment } : {}) }, bindings });
   const portableBundles = createPortableBundles({ storeDir: root, build, models, adapters, configuration });
   const ksxc = runtime === 'ksxc';
-  const release = { id: '0.0.1-test', version: '0.0.1-test', label: 'Test', channel: 'preview', enabled: true, runtimeIdentity: true, image: `hub-vpc-cn-beijing-6.kce.ksyun.com/test/runtime@sha256:${'a'.repeat(64)}`,
+  const release = { id: '0.0.1-test', version: '0.0.1-test', label: 'Test', channel: environment === 'online' ? 'stable' : 'preview', enabled: true, runtimeIdentity: true, image: `hub-vpc-cn-beijing-6.kce.ksyun.com/test/runtime@sha256:${'a'.repeat(64)}`,
     platform: 'linux/amd64', port: 8080, runtimes: ksxc ? ['ksxc'] : ['harness', 'dsh-native', 'codex'], bundleFormat: ksxc ? 'agentengine.dsh-manifest/v1' : 'agentkit.portable-bundle/v1', minimumStudioVersion: '0.0.1', notices: ['Preview'] };
   const calls = [], remote = {}, key = 'platform-private-runtime-token', access = { ready: authReady, error: 'UNAUTHORIZED' };
   const managedVersions = new Map();
@@ -95,11 +95,11 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   const client = {
     checkDeploymentPermission: async () => ({}),
     inspectIdentity: async () => ({ kind: 'subaccount', accountId: deploymentType === 'ManagedRuntime' ? '123' : 'owner', userUuid: 'actor', userName: 'operator' }),
-    getBootstrapConfig: async ({ runtime: framework } = {}) => ({ data: { Product: 'agentkit-studio', ClientType: 'studio', Region: 'cn-beijing-6', Environment: 'pre-online', Framework: framework,
+    getBootstrapConfig: async ({ runtime: framework } = {}) => ({ data: { Product: 'agentkit-studio', ClientType: 'studio', Region: 'cn-beijing-6', Environment: environment, Framework: framework,
       Capabilities: { ContainerStorage: { Contract: 'agentengine.container-storage/v1',
         Frameworks: ['harness', 'codex', ...(framework === 'ksxc' && control.managedLifecycleEnabled ? ['ksxc'] : [])],
         MinSizeGi: 20, MaxSizeGi: 500, MaxReplicas: 1, PaymentType: 'Daily' } }, Configs: { 'studio.runtime.images.v1': {
-      format: 'agentkit.runtime-images/v1', environment: 'pre-online', region: 'cn-beijing-6', defaultReleaseId: release.id, releases: [release],
+      format: 'agentkit.runtime-images/v1', environment, region: 'cn-beijing-6', defaultReleaseId: release.id, releases: [release],
     } } } }),
     createAgent: async payload => {
       calls.push(['create', payload]);
@@ -109,7 +109,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
         Deployment: managed
           ? { DeploymentType: 'ManagedRuntime', ArtifactPath: payload.ManagedRuntimeConfig && release.image, RuntimeConfig: { Name: payload.ManagedRuntimeConfig.RuntimeName, Version: payload.ManagedRuntimeConfig.RuntimeVersion, ...(payload.ManagedRuntimeConfig.StudioBundleArtifact ? { StudioBundleArtifact: payload.ManagedRuntimeConfig.StudioBundleArtifact } : {}) }, Storage: payload.Storage }
           : { DeploymentType: 'Container', ArtifactPath: payload.ContainerConfig.ImageAddr, Storage: payload.Storage }, Advanced: { EnvironmentVariables: payload.Advanced.EnvironmentVariables },
-        Network: { PublicEndpoint: `https://${cloudAgentId}.agent-pre.kspmas.ksyun.com` }, QuickAccess: { ApiKey: key } });
+        Network: { PublicEndpoint: `https://${cloudAgentId}.agent${environment === 'online' ? '' : '-pre'}.kspmas.ksyun.com` }, QuickAccess: { ApiKey: key } });
       if (managed && (ksxc || versionedManaged)) setManagedReceipt(payload.ManagedRuntimeConfig, 'v1');
       if (control.deferInitialVersion) remote.DeploymentState = { Ready: false };
       if (createError) throw createError;
@@ -119,7 +119,8 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
     forAgent: id => {
       assert.equal(id, cloudAgentId);
       return {
-        get: async () => {
+        get: async input => {
+          if (input?.IncludeApiKey) control.keyReads = (control.keyReads || 0) + 1;
           if (control.failNextDetail) { const error = control.failNextDetail; control.failNextDetail = null; throw error; }
           if (deleted) throw Object.assign(Error('missing'), { status: 404 });
           return { data: remote };
@@ -434,7 +435,14 @@ test('an external version binds a new managed conversation, never the frozen pub
       ApiFormats: ['responses'], Modules: ['Chat'] } }),
   }) });
   const read = () => service.agents.get(agentId, { conversation: true });
-  assert.equal((await read()).source, 'studio-deployment');
+  const store = createDeploymentStore({ storeDir: f.options.storeDir });
+  await store.update(id, { platformVersionId: undefined, manifestSha256: undefined });
+  const beforeReceipt = await read();
+  assert.equal(beforeReceipt.source, 'studio-deployment');
+  assert.equal((await service.refresh(id)).platformVersionId, 'v1');
+  const afterReceipt = await read();
+  assert.equal(afterReceipt.source, beforeReceipt.source);
+  assert.equal(afterReceipt.deployment.versionId, beforeReceipt.deployment.versionId);
   // A Web edit may change only metadata. Even an identical manifest must
   // not reconnect a previous session to another platform version.
   const firstState = f.remote.DeploymentState;
@@ -442,11 +450,19 @@ test('an external version binds a new managed conversation, never the frozen pub
   f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'metadata-only', ObservedVersionId: 'metadata-only' };
   await assert.rejects(service.agents.connect(agentId, { conversation: true }), { code: 'DEPLOYMENT_NOT_READY' });
   f.remote.DeploymentState = firstState;
+  const originalName = agent.metadata.name;
+  agent.metadata.name = f.remote.Basic.Name = 'Rename only';
+  assert.equal((await read()).source, 'agentengine-managed-runtime');
+  await assert.rejects(service.agents.connect(agentId), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
+  agent.metadata.name = f.remote.Basic.Name = originalName;
   await f.options.client.forAgent(agentId).update({ DeploymentType: 'ManagedRuntime', ExpectedVersionId: 'v1',
     ManagedRuntimeConfig: { RuntimeName: 'dsh-native', RuntimeVersion: f.release.version,
       Manifest: f.remote.Deployment.ManagedRuntimeConfig.Manifest.replace('helpful assistant', 'Web assistant') } });
   Object.assign(agent.deployment, f.remote.Deployment, { observedVersionId: 'v2' });
+  assert.equal((await read()).source, 'agentengine-managed-runtime');
+  agent.metadata.name = f.remote.Basic.Name = 'Renamed in Web';
   const external = await read();
+  assert.equal(external.metadata.name, 'Renamed in Web');
   assert.equal(external.source, 'agentengine-managed-runtime');
   assert.equal(external.metadata.id, agentId);
   assert.notEqual(external.deployment.versionId, original.versionId);
@@ -456,6 +472,11 @@ test('an external version binds a new managed conversation, never the frozen pub
   await assert.rejects(service.agents.connect(agentId), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
   assert.equal((await service.refresh(id)).state, 'ACTION_REQUIRED');
   assert.equal((await read()).deployment.versionId, external.deployment.versionId);
+  // Older workspaces may have missed the initial receipt before the Web edit.
+  await store.update(id, { platformVersionId: undefined, manifestSha256: undefined });
+  assert.equal((await read()).deployment.versionId, external.deployment.versionId);
+  assert.equal((await service.get(id)).platformVersionId, undefined);
+  await assert.rejects(service.agents.connect(agentId), { code: 'DEPLOYMENT_NOT_READY' });
   agent.metadata.id = 'ar-other';
   await assert.rejects(read(), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
   agent.metadata.id = agentId;
@@ -991,8 +1012,8 @@ for (const deploymentType of ['ManagedRuntime', 'Container']) test(`${deployment
   assert.equal((await f.service.refresh(created.id)).state, 'READY');
 });
 
-for (const signed of [true, false]) test(`Studio checks managed identity over ${signed ? 'signed RunAgent' : 'direct Responses'}`, async t => {
-  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime' });
+for (const [environment, signed] of [['online', true], ['pre-online', true], ['pre-online', false]]) test(`Studio checks ${environment} managed identity over ${signed ? 'signed RunAgent' : 'direct Responses'}`, async t => {
+  const f = await fixture(t, { environment, runtime: 'dsh-native', deploymentType: 'ManagedRuntime' });
   await f.service.create(f.request);
   await f.settled();
   const agentId = f.remote.Basic.AgentId;
@@ -1067,9 +1088,18 @@ for (const signed of [true, false]) test(`Studio checks managed identity over ${
   assert.equal(deltas.join(''), 'OK');
   assert.deepEqual(requests, signed ? ['GetAgentUiBootstrap', 'RunAgent'] : ['/agentengine/api/v1/GetAgentUiBootstrap', '/v1/responses']);
   assert.equal(traces[0].provenance.runtimeVersionId, versionId);
+  if (signed) {
+    assert.equal(f.control.keyReads, undefined);
+    assert.equal(traces[0].provenance.cloudSessionId, deploymentSessionId('studio-session'));
+  }
   for (const mismatched of [{ versionId: 'other-version' }, { manifestSha256: 'f'.repeat(64) }, { agentId: 'ar-other' }]) {
     responseIdentity = { ...identity, ...mismatched };
     await assert.rejects(run, { code: 'DEPLOYMENT_RESPONSE_MISMATCH' });
+  }
+  if (signed) {
+    signedClient.action = async () => { throw Object.assign(new Error('Denied'), { code: 'ACCESS_DENIED' }); };
+    await assert.rejects(run, { code: 'ACCESS_DENIED' });
+    assert.equal(f.control.keyReads, undefined);
   }
   assert.deepEqual(deltas, ['OK']);
   const previousRequests = requests.length;
@@ -1843,6 +1873,35 @@ test('a platform-canonicalized declaration keeps managed provenance for non-KSXC
   const mismatched = await f.service.refresh(creation.id);
   assert.equal(mismatched.state, 'ACTION_REQUIRED');
   assert.equal(mismatched.failure.code, 'DEPLOYMENT_PROVENANCE_MISMATCH');
+});
+
+test('a managed Skill update reconciles a late initial version before checking its running package', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
+    customMcp: { endpoint: 'https://mcp.example/mcp', value: 'fixture-only' } });
+  const { agentId } = f.input;
+  const { skills } = (await f.options.build.resolve(agentId, f.input.buildId)).spec.bindings;
+  const draft = { metadata: { id: agentId, local: true, name: 'Late receipt', revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'Initial' }, bindings: { modelProfileId: 'model', skills } } };
+  const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } });
+  const publish = async deploymentId => {
+    const input = { agentId, revision: draft.metadata.revision, deploymentId };
+    const { previewId } = await service.preparePublication(input);
+    await service.publish({ ...input, previewId, requestId: randomUUID() });
+    await f.settled();
+  };
+  f.control.deferInitialVersion = true;
+  await publish(null);
+  const [first] = (await service.publications(agentId)).items;
+  assert.equal(first.state, 'running');
+  assert.ok(f.remote.Deployment.RuntimeConfig.StudioBundleArtifact);
+  f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v1', ObservedVersionId: 'v1' };
+  draft.metadata.revision++;
+  draft.spec.instructions.system = 'Second';
+  await publish(first.deploymentId);
+  await service.refresh(first.deploymentId);
+  const rows = (await service.publications(agentId)).items;
+  assert.deepEqual(rows.map(row => [row.state, row.platformVersionId]), [['succeeded', 'v2'], ['succeeded', 'v1']]);
+  assert.equal(f.calls.filter(([action]) => action === 'update').length, 1);
 });
 
 test('one-click updates add, replace, remove and roll back a managed local Skill with remote resources (#24271)', async t => {

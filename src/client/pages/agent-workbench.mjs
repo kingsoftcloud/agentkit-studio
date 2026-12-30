@@ -292,7 +292,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const watchKey = deploymentWatchKey(targets);
     const pendingManagedRollout = target?.deploymentType === 'ManagedRuntime' && !['READY', 'AVAILABLE_UPDATING'].includes(target.state);
     const cloudOnlyKsxc = view === 'local' && runtime === 'ksxc' && ksxcUsesCloudAuth(displayLocal?.spec?.runtime?.authMode);
-    const chatVersionReady = versionChanged ? canChatWithExternalVersion(target, cloud) : !pendingManagedRollout;
+    const chatVersionReady = (!versionChanged && !pendingManagedRollout) || canChatWithExternalVersion(target, cloud);
     const canChat = verified && (view === 'local' ? localId && !cloudOnlyKsxc
       : cloudId && chatVersionReady && !publishing && cloud?.deployment?.available !== false);
     const watchCloud = awaitingRollback || Boolean(verified && cloud && publishing);
