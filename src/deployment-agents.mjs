@@ -13,7 +13,7 @@ import { frozenModels } from './frozen-models.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
 import { DSH_MANIFEST_FORMAT } from './managed-runtime-manifest.mjs';
 import { MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, PLATFORM_VERSION_PREFIX, verifyCloudChatBootstrap } from './cloud-chat-contract.mjs';
-import { canChatWithExternalVersion, receiptPlatformVersionId, servingVersionChanged } from './agent-workbench-status.mjs';
+import { canChatWithExternalVersion, receiptPlatformVersionId } from './agent-workbench-status.mjs';
 
 const available = new Set(['READY', 'AVAILABLE_UPDATING']);
 export { CLOUD_PROVIDER } from './cloud-chat-contract.mjs';
@@ -110,17 +110,17 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     const record = await getRecord(agentId);
     if (!conversation || record.plan.deploymentType !== 'ManagedRuntime' || !serverClientPromise) return project(record);
     const receipt = publicDeployment(record);
-    if (!receiptPlatformVersionId(receipt)) return project(record);
     const config = await configuration.resolve();
     if (!credentialScopes(config.values).includes(record.plan.credentialScope)) {
       throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '当前云端凭证或环境与部署记录不同，请切回原配置后重试');
     }
     const cloud = await (await serverClientPromise).getAgent(agentId, { workbenchDetail: true, signal }, config);
-    const external = canChatWithExternalVersion(receipt, cloud);
-    if (!external && !servingVersionChanged(receipt, cloud)) return project(record);
-    const runtime = cloud.deployment.RuntimeConfig;
-    const manifest = cloud.deployment.ManagedRuntimeConfig?.Manifest;
-    if (!external || runtime?.Name !== receipt.runtime
+    const serving = cloud.deployment?.observedVersionId;
+    if (cloud.metadata?.id === agentId && cloud.metadata.name === receipt.name
+      && (!serving || serving === receiptPlatformVersionId(receipt))) return project(record);
+    const runtime = cloud.deployment?.RuntimeConfig;
+    const manifest = cloud.deployment?.ManagedRuntimeConfig?.Manifest;
+    if (!canChatWithExternalVersion(receipt, cloud) || runtime?.Name !== receipt.runtime
       || runtime.ManifestFormat !== DSH_MANIFEST_FORMAT || typeof manifest !== 'string' || !manifest
       || sha256(manifest) !== runtime.ManifestSha256) {
       throw portableError('DEPLOYMENT_PROVENANCE_MISMATCH', '无法核验当前云端版本，请刷新智能体详情后重试');

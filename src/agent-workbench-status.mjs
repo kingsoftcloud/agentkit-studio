@@ -37,9 +37,9 @@ export function servingVersionChanged(record, cloudAgent) {
 export function canChatWithExternalVersion(record, cloudAgent) {
   const serving = cloudAgent?.deployment?.observedVersionId;
   const expected = receiptPlatformVersionId(record);
-  if (!serving || !expected || !record.name || !cloudAgent.metadata?.name) return false;
-  // Renaming alone can leave the serving version unchanged. A different
-  // version from local history must go through rollback verification.
+  if (!serving || !record?.name || !cloudAgent.metadata?.name) return false;
+  // Without a receipt, only the signed cloud preset can describe the serving
+  // version. A known rollback still requires local verification.
   if (serving === expected) {
     if (record.name === cloudAgent.metadata.name) return false;
   } else if (serving === record.platformVersionId || record.versions?.some(item => item.platformVersionId === serving)) return false;

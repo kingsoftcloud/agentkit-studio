@@ -465,6 +465,12 @@ test('an external version binds a new managed conversation, never the frozen pub
   await assert.rejects(service.agents.connect(agentId), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
   assert.equal((await service.refresh(id)).state, 'ACTION_REQUIRED');
   assert.equal((await read()).deployment.versionId, external.deployment.versionId);
+  // Older workspaces may have missed the initial receipt before the Web edit.
+  const store = createDeploymentStore({ storeDir: f.options.storeDir });
+  await store.update(id, { platformVersionId: undefined, manifestSha256: undefined });
+  assert.equal((await read()).deployment.versionId, external.deployment.versionId);
+  assert.equal((await service.get(id)).platformVersionId, undefined);
+  await assert.rejects(service.agents.connect(agentId), { code: 'DEPLOYMENT_NOT_READY' });
   agent.metadata.id = 'ar-other';
   await assert.rejects(read(), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
   agent.metadata.id = agentId;

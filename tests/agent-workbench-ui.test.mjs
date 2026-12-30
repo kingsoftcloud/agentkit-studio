@@ -353,6 +353,8 @@ test('a verified Web update allows cloud chat without claiming the local build i
   const stale = { ...target, state: 'ACTION_REQUIRED', failure: { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' } };
   assert.equal((await show(renameOnly, stale)).button('对话 · 云端 Agent').props.disabled, false);
   assert.equal((await show(renameOnly, { ...stale, failure: null })).button('对话 · 云端 Agent').props.disabled, true);
+  const delayed = { ...stale, platformVersionId: undefined, versions: [] };
+  assert.equal((await show(renamed, delayed)).button('对话 · 云端 Agent').props.disabled, false);
   const known = { ...target, versions: [...target.versions, { id: 'prior', platformVersionId: 'web-v2' }] };
   assert.equal((await show(remote, known)).button('对话 · 云端 Agent').props.disabled, true);
   assert.equal((await show(renamed, known)).button('对话 · 云端 Agent').props.disabled, true);
