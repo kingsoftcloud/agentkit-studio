@@ -6,6 +6,14 @@ export const HARNESS_SERVICE_MODEL_PROVIDER = 'agentkit-studio-harness-service';
 export const ROUTEMIND_PROVIDER = 'routemind-auto';
 export const ROUTEMIND_MODEL = 'auto';
 
+// Older drafts store resource objects or only a list. Keep the explicit
+// primary first so publication and chat resolve the same connection.
+export function boundModelIds(bindings = {}) {
+  const list = Array.isArray(bindings?.modelProfileIds) ? bindings.modelProfileIds : [];
+  return [...new Set([bindings?.modelProfileId, ...list].map(value =>
+    typeof value === 'string' ? value : value?.resourceId || value?.id).filter(Boolean).map(String))];
+}
+
 // Legacy Agent bindings use "default" before native settings assign a stable ID.
 // A real profile with this ID (including a disabled one) always owns that binding.
 export function legacyKingsoftDefault(profiles) {

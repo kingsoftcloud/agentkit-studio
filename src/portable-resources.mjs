@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readdir, lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolvePortableNativeBuiltins } from './portable-native-tools.mjs';
+import { boundModelIds } from './model-route.mjs';
 import { nativeVisionProfileId } from './native-vision-model.mjs';
 import { isSensitiveRequestHeader, modelRuntimeOptions, requestHeaders } from './model-profile-contract.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
@@ -11,7 +12,6 @@ import { LOCAL_SKILL_INSTALLATION_FILE } from './skill-discovery.mjs';
 
 export const portableError = (code, message) => Object.assign(new Error(message), { code });
 export const sha256 = data => createHash('sha256').update(data).digest('hex');
-const idOf = value => String(value?.resourceId || value?.id || value || '');
 const refName = value => String(value || '').replace(/^env:\/\//, '');
 const validEnv = value => /^[A-Za-z_][A-Za-z0-9_]{0,159}$/.test(value);
 const reservedEnv = name => /^(?:NODE_|DSH_|CODEX_|AGENTKIT_(?!(?:MODEL_API_KEY(?:_[A-Z0-9_]+)?$|BUNDLE_(?:MODEL|MCP)_))|XDG_|LD_|DYLD_|npm_|pnpm_)/i.test(name)
@@ -101,7 +101,8 @@ export async function capturePortableResources({ record, models, adapters, confi
     if (!requirements.some(item => item.name === name && item.resourceId === resourceId)) requirements.push({ name, resourceId, purpose });
     return name;
   }
-  const boundModels = [...new Set([bindings.modelProfileId, ...(bindings.modelProfileIds || []).map(idOf)].filter(Boolean))];
+  const ids = boundModelIds(bindings);
+  const boundModels = managed ? ids.slice(0, 1) : ids;
   if (!boundModels.length) throw portableError('PORTABLE_MODEL_REQUIRED', '请先为 Agent 显式绑定模型，再导出运行包');
   const visionId = nativeVisionProfileId(record);
   if (visionId && !boundModels.includes(visionId)) boundModels.push(visionId);

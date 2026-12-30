@@ -1,4 +1,5 @@
 import { reportFailure } from '../components/action-error.mjs';
+import { boundModelIds, isNativeModelProfileId } from '../../model-route.mjs';
 import { authoringResources } from './agent-authoring-resources.mjs';
 import { externalLink, KSYUN_API_KEY_URL } from '../components/external-link.mjs';
 import { KSXC_CHANGED } from './ksxc-settings.mjs';
@@ -87,8 +88,8 @@ export function createAgentForm({
     const [conflict, setConflict] = useState(false);
     const [catalogStatus, setCatalogStatus] = useState('loading');
     const [catalog, setCatalog] = useState({ model: [], tool: [], mcp: [], skill: [] });
-    const [selectedModel, setSelectedModel] = useState(originalBindings.modelProfileId || '');
-    const [selectedModels, setSelectedModels] = useState(originalBindings.modelProfileIds || (originalBindings.modelProfileId ? [originalBindings.modelProfileId] : []));
+    const [selectedModels, setSelectedModels] = useState(() => boundModelIds(originalBindings));
+    const [selectedModel, setSelectedModel] = useState(selectedModels[0] || '');
     const [selectedTools, setSelectedTools] = useState(idsOf(originalBindings.tools));
     const [mcpKeys, setMcpKeys] = useState({});
     const [selectedMcp, setSelectedMcp] = useState(idsOf(originalBindings.mcpServers));
@@ -271,16 +272,35 @@ export function createAgentForm({
           setCatalog(next);
           if (!editing && form.runtime === 'harness' && !Object.hasOwn(originalBindings, 'tools'))
             setSelectedTools(nativeDefaultToolsFromCatalog(next.tool));
-          const defaultId = results[0]?.value?.defaultModel || next.model?.[0]?.resourceId || '';
+          const directory = results[0]?.value;
+          const defaultId = directory?.defaultProfileId || directory?.defaultModel || next.model[0]?.resourceId || '';
+          const listed = id => next.model.some(item => item.resourceId === id);
           if (form.runtime === 'ksxc') {
-            setSelectedModel(current => next.model.some(item => item.resourceId === current) ? current
+            setSelectedModel(current => listed(current) ? current
               : editing && results[0]?.status === 'rejected' ? current
-                : editing ? '' : useKsxcEnvironment ? results[0]?.value?.defaultModel || '' : defaultId);
+                : editing ? '' : useKsxcEnvironment ? directory?.defaultModel || '' : defaultId);
             setSelectedModels([]);
-          } else if (!editing || form.runtime === 'codex') {
-            // Refreshing a missing connection must not silently select a different key.
-            setSelectedModel(current => (useLocalModel && current) || next.model.some(item => item.resourceId === current) ? current : defaultId);
-            setSelectedModels(current => { const valid = current.filter(id => next.model.some(item => item.resourceId === id)); return valid.length ? valid : (defaultId ? [defaultId] : []); });
+          } else {
+            // Older drafts could store a model wire ID instead of a profile.
+            // Never infer a replacement connection from a label or a stale ID.
+            const restore = id => {
+              if (!id || isNativeModelProfileId(id) || next.model.some(item => item.contract?.profileId === id)) return id;
+              // Match models.profile(): configured wire names take precedence
+              // over a same-named entry on the default gateway.
+              const configured = next.model.find(item => item.contract?.profileId && item.contract.model === id);
+              if (configured) return configured.resourceId;
+              return id === 'default' ? directory?.legacyDefaultProfileId || id : id;
+            };
+            setSelectedModel(current => {
+              const restored = restore(current);
+              return restored && (editing || useLocalModel || listed(restored)) ? restored : defaultId;
+            });
+            setSelectedModels(current => {
+              const restored = [...new Set(current.map(restore))];
+              if (editing || useLocalModel) return restored;
+              const valid = restored.filter(listed);
+              return valid.length ? valid : (defaultId ? [defaultId] : []);
+            });
           }
           if (next.model.length) setCatalogStatus('ready');
           else {
@@ -319,10 +339,14 @@ export function createAgentForm({
     const hasKsxcInput = ksxcCredentials.token || (editing && ksxcModelRequest?.agentId && catalogStatus === 'ready'
       && !ksxcCredentials.baseUrl && !ksxcCredentials.companyCode);
     const idError = editing || workbenchForm ? '' : draftIdError(form.id);
+    const chosenModel = catalog.model.find(item => item.resourceId === selectedModel);
+    const modelReady = catalogStatus === 'ready' && Boolean(chosenModel) && !chosenModel.disabled;
+    const missingModels = catalogStatus === 'ready' ? selectedModels.filter(id =>
+      id !== selectedModel && !catalog.model.some(item => item.resourceId === id)) : [];
     const canNext = !idError && !cloudAuthUnavailable && creatableRuntime(form.runtime) && (!useKsxcEnvironment || hasKsxcInput) && (step === 0
       ? Boolean(form.name.trim())
-      : cloudEditing || (catalogStatus === 'ready' && Boolean(selectedModel) && bindingReady));
-    const canSaveWorkbench = canNext && (cloudEditing || (Boolean(form.prompt.trim()) && catalogStatus === 'ready' && Boolean(selectedModel)));
+      : cloudEditing || (modelReady && bindingReady));
+    const canSaveWorkbench = canNext && (cloudEditing || (Boolean(form.prompt.trim()) && modelReady));
     const showAdvanced = step => { setStep(step); if (workbenchForm) setAdvancedOpen(true); };
 
     const protectedMcps = catalog.mcp.filter(item => selectedMcp.includes(item.resourceId) &&
@@ -350,7 +374,7 @@ export function createAgentForm({
         catch { setError('自定义权限规则必须是 JSON 对象：工具名对应 inherit、ask 或 deny。'); showAdvanced(2); return; }
       }
       if (saving || !form.name.trim() || (workbenchForm && !canSaveWorkbench)
-        || (!cloudEditing && (catalogStatus !== 'ready' || !selectedModel))) return;
+        || (!cloudEditing && !modelReady)) return;
       setSaving(true); setError(''); setConflict(false);
       const slug = form.id.trim();
       try {
@@ -389,7 +413,7 @@ export function createAgentForm({
           security: editing ? originalSpec.security : { toolPolicy: 'deny-by-default', allowedPermissions },
           bindings: {
             ...originalBindings,
-            ...(!cloudEditing ? { modelProfileId: selectedModel, modelProfileIds: form.runtime === 'ksxc' ? [selectedModel] : selectedModels.length ? selectedModels : [selectedModel] } : {}),
+            ...(!cloudEditing ? { modelProfileId: selectedModel, modelProfileIds: form.runtime === 'ksxc' ? [selectedModel] : boundModelIds({ modelProfileId: selectedModel, modelProfileIds: selectedModels }) } : {}),
             ...(boundPolicy ? { policyTemplate: policy, nativeAgentPolicy: boundPolicy } : {}),
             tools: selectedTools.map(resourceId => (originalBindings.tools || []).find(item => item.resourceId === resourceId) || { resourceId }),
             mcpServers: selectedMcp.map(resourceId => {
@@ -559,7 +583,6 @@ export function createAgentForm({
     const modelSource = resource => resource.contract?.provider === 'ksyun' ? STARFLOW_SOURCE
       : resource.contract?.connectionName && resource.contract.connectionName !== STARFLOW_SOURCE
         ? resource.contract.connectionName : resource.source || (form.runtime === 'ksxc' ? 'KSXC 企业模型' : '已配置模型');
-    const chosenModel = catalog.model.find(item => item.resourceId === selectedModel);
     const localModelReady = chosenModel?.contract?.profileId === selectedModel && chosenModel?.status === 'configured';
     const needsCredential = chosenModel?.status === 'credential-missing';
     const selectedSource = chosenModel ? modelSource(chosenModel) : '';
@@ -576,7 +599,8 @@ export function createAgentForm({
     const setDefaultModel = model => {
       rememberChoices();
       setSelectedModel(model);
-      if (model) setSelectedModels(current => current.includes(model) ? current : [model, ...current]);
+      if (model) setSelectedModels(current => [model, ...current.filter(id =>
+        id !== model && (chosenModel || id !== selectedModel))]);
     };
     const modelPicker = (options, label) => Select({ 'aria-label': label, value: selectedModel, onChange: event => setDefaultModel(event.target.value) },
       h('option', { value: '' }, catalogStatus === 'loading' ? '正在读取模型…' : '请选择模型'),
@@ -622,6 +646,8 @@ export function createAgentForm({
           : Row({ title: '默认模型' }, modelPicker(catalog.model, '默认模型'),
             needsCredential
               ? Button({ variant: 'ghost', size: 'sm', onClick: modelSettings }, '配置模型凭证') : null),
+        catalogStatus === 'ready' && selectedModel && !chosenModel
+          ? Note({ role: 'alert', tone: 'warn' }, '当前目录中找不到默认模型 ' + selectedModel + '。请检查模型设置，或重新选择模型来源和默认模型。') : null,
         workbenchForm && form.runtime !== 'ksxc' ? Collapsible({
           summary: useLocalModel ? '云端模型凭证（使用本机连接）' : '云端模型凭证（默认自动申请）',
         }, CheckCard({
@@ -633,7 +659,13 @@ export function createAgentForm({
         })) : null,
         form.runtime === 'ksxc' ? null : Row({ title: '可用模型', help: '对话中可切换到这些模型；默认模型始终可用。' },
           h('div', { className: 'af-selected-chips' }, catalog.model.filter(resource => selectedModels.includes(resource.resourceId)).map(resource => h('span', { key: resource.resourceId, className: 'af-runtime-tag' }, resource.displayName || resource.name || resource.resourceId))),
-          Collapsible({ summary: '添加', className: 'af-binding-picker' }, h('div', { className: 'af-choices' }, catalog.model.map(resource => CheckCard({ key: resource.resourceId, checked: selectedModels.includes(resource.resourceId), title: resource.displayName || resource.name || resource.resourceId,
+          missingModels.map(id => h('div', { key: id },
+            Note({ role: 'status', tone: 'warn' }, '当前目录中找不到备用模型 ' + id + '。托管发布只使用默认模型。'),
+            Button({ variant: 'ghost', size: 'sm', onClick: () => {
+              rememberChoices();
+              setSelectedModels(current => current.filter(value => value !== id));
+            } }, '移除绑定'))),
+          Collapsible({ summary: '添加', className: 'af-binding-picker' }, h('div', { className: 'af-choices' }, catalog.model.map(resource => CheckCard({ key: resource.resourceId, disabled: resource.resourceId === selectedModel, checked: selectedModels.includes(resource.resourceId), title: resource.displayName || resource.name || resource.resourceId,
           onChange: event => { rememberChoices(); setSelectedModels(current => event.target.checked ? [...current, resource.resourceId] : current.filter(id => id !== resource.resourceId)); } })))))) : null);
     const resourceSection = Section({ title: workbenchForm ? '能力与资源' : '能力' },
       workbenchForm && !cloudEditing ? h('h4', { className: 'ak-agent-resource-heading' }, '本地资源与能力') : null,

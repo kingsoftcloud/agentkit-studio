@@ -9,7 +9,7 @@ import { formatSkillContext } from './skill-context.mjs';
 import { chatCompletionUsage } from './chat-usage.mjs';
 import { checkedResource } from './resource-checks.mjs';
 import { boundSkillResources, loadBoundSkills } from './skill-bindings.mjs';
-import { dshModelRoute } from './model-route.mjs';
+import { boundModelIds, dshModelRoute } from './model-route.mjs';
 import { harnessModelEndpoint } from './model-endpoint.mjs';
 import { createModelIdleDeadline } from './model-idle-deadline.mjs';
 import { applyReasoningFallback, isReasoningEffortRejection, logReasoningFallback, reasoningFallbackAllowed, studioReasoningFallbackWire } from './model-reasoning.mjs';
@@ -24,11 +24,6 @@ export class LocalRuntimeError extends Error {
     this.code = code;
     this.details = details;
   }
-}
-
-function bindingIds(bindings, key) {
-  const values = Array.isArray(bindings?.[key]) ? bindings[key] : [];
-  return values.map(value => typeof value === 'string' ? value : value?.resourceId || value?.id).filter(Boolean).map(String);
 }
 
 export { boundSkillResources } from './skill-bindings.mjs';
@@ -514,12 +509,12 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
     const nativeTools = parsed.nativeTools === true;
     const systemPrompt = [record.spec?.instructions?.system || record.spec?.description || '', record.spec?.instructions?.task || ''].filter(Boolean).join('\n\n');
     let profile;
-    const modelId = record.spec?.bindings?.modelProfileId || bindingIds(record.spec?.bindings, 'modelProfileIds')[0] || '';
+    const ids = boundModelIds(record.spec?.bindings);
+    const modelId = ids[0] || '';
     try {
       if (parsed.modelSelection !== undefined) {
         const selection = parsed.modelSelection;
         if (typeof selection?.provider !== 'string' || typeof selection?.model !== 'string') throw new LocalRuntimeError('BOUND_MODEL_SELECTION_INVALID', '模型选择格式无效');
-        const ids = [...new Set([modelId, ...bindingIds(record.spec?.bindings, 'modelProfileIds')].filter(Boolean))];
         const draft = nativeTools && !parsed.buildId && !runtimeRecord;
         const profiles = await Promise.all((ids.length ? ids : ['']).map(async id => {
           try { return await (modelService.profileForAgent || modelService.profile)(id); }

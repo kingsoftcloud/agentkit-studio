@@ -13,6 +13,7 @@ import { verifyPortableBundle } from './portable-bundle.mjs';
 import { mcpDeploymentCredentialName, portableError, sha256 } from './portable-resources.mjs';
 import { resolveMcpConnection } from './local-resource-adapters.mjs';
 import { managedRuntimeModelConfig } from './managed-runtime-model.mjs';
+import { boundModelIds } from './model-route.mjs';
 import { isKingsoftModelEndpoint, normalizeModelEndpoint } from './model-endpoint.mjs';
 import { isMaskedSecret } from './secret-mask.mjs';
 import { createDeploymentAgents } from './deployment-agents.mjs';
@@ -112,12 +113,21 @@ function ksxcBundleBlockers(definition) {
 
 async function managedManifestSnapshot(definition, models) {
   const bindings = definition?.spec?.bindings || definition?.bindings || {};
-  const ids = [...new Set([bindings.modelProfileId, ...(bindings.modelProfileIds || [])].filter(Boolean).map(String))];
+  // The managed declaration carries one model. Local picker alternatives
+  // are not deployed and a retired alternative must not block publication.
+  const [id] = boundModelIds(bindings);
+  const runtime = definition.spec?.runtime?.type;
   const profiles = [];
-  for (const id of definition.spec?.runtime?.type === 'ksxc' ? [] : ids) {
-    const profile = await models?.profile?.(id);
-    if (!profile) continue;
-    profiles.push({ id, modelName: profile.modelName, default: profiles.length === 0 });
+  if (runtime !== 'ksxc' && id) {
+    try {
+      const profile = await models.profile(id);
+      profiles.push({ id, modelName: profile.modelName, default: true });
+    } catch (error) {
+      if (error?.code !== 'MODEL_NOT_FOUND') throw error;
+      throw portableError(error.code, runtime === 'codex'
+        ? '默认模型缺少可发布的网关配置。Codex 账户模型仅支持本机对话，请在编辑页选择已配置的网关模型。'
+        : '找不到默认模型或该模型已停用。请在智能体编辑页检查模型来源和连接，重新选择默认模型后发布。');
+    }
   }
   const remote = (bindings.plugins || [])
     .map(plugin => plugin?.config?.binding?.resource)
@@ -293,7 +303,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
   async function resolveCreateModel(definition, modelName) {
     const { spec } = definition;
     if (spec.runtime.type === 'ksxc' || spec.studioDeployment?.useLocalModel !== true) return null;
-    const id = spec.bindings?.modelProfileId;
+    const [id] = boundModelIds(spec.bindings);
     const profile = id && await models.profile(id);
     if (!profile || profile.id !== id || profile.enabled === false || profile.modelName !== modelName) {
       throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '默认模型连接已变化，请重新选择本机模型后发布');

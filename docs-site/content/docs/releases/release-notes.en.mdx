@@ -9,6 +9,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.46](#v0046) | 2026-12-30 | Restore model connections and unblock managed publication | None |
 | [0.0.45](#v0045) | 2026-12-29 | Faster model settings and clearer cloud deletion feedback | None |
 | [0.0.44](#v0044) | 2026-12-29 | Update local skills and multiline descriptions in place | None |
 | [0.0.43](#v0043) | 2026-12-28 | Publication recovery and DSH 0.4.0-rc.1 | Host upgrade |
@@ -37,6 +38,12 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.46
+
+- When creating an Agent in chat, search configured desktop models, installed skills and local or cloud MCP servers. Studio checks the selected resources before creation.
+- Editing an existing Agent restores the source and connection of its default model. If the default is unavailable, select a replacement. You can remove unavailable alternatives individually.
+- Managed publication checks and packages the default model. Unavailable alternatives in the local chat picker no longer block publication.
 
 ## v0.0.45
 

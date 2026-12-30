@@ -2779,3 +2779,23 @@ test('a legacy multiline 400 can be resubmitted only after verifying its unchang
   assert.equal(old.state, 'failed');
   assert.equal(f.calls.filter(([action]) => action === 'update').length, 2);
 });
+
+test('managed publication resolves only the bound primary, including historical object lists', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, local: true, name: 'Preview', revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'Preview' },
+      bindings: { modelProfileIds: [{ resourceId: 'model' }, 'retired'] },
+      studioDeployment: { cpu: 2, memoryGiB: 8 } } };
+  const models = { profile: async id => {
+    if (id !== 'model') throw Object.assign(new Error('unavailable'), { code: 'MODEL_NOT_FOUND' });
+    return f.profile;
+  } };
+  const service = createStudioDeployments({ ...f.options, models, localStore: { get: async () => draft } });
+  const prepare = () => service.preparePublication({ agentId, revision: 3, deploymentId: null });
+  const preview = await prepare();
+  assert.ok(preview.previewId);
+  draft.spec.bindings.modelProfileId = 'retired';
+  await assert.rejects(prepare(), { code: 'MODEL_NOT_FOUND', message: /默认模型/ });
+  assert.ok(!f.calls.some(([action]) => action === 'create'));
+});
