@@ -347,8 +347,15 @@ test('a verified Web update allows cloud chat without claiming the local build i
     { ...remote, deployment: { ...remote.deployment, available: false } }]) {
     assert.equal((await show(agent)).button('对话 · 云端 Agent').props.disabled, true);
   }
+  const renamed = { ...remote, metadata: { ...remote.metadata, name: 'Renamed in Web' } };
+  assert.equal((await show(renamed)).button('对话 · 云端 Agent').props.disabled, false);
+  const renameOnly = { ...renamed, deployment: { ...renamed.deployment, observedVersionId: 'v1' } };
+  const stale = { ...target, state: 'ACTION_REQUIRED', failure: { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' } };
+  assert.equal((await show(renameOnly, stale)).button('对话 · 云端 Agent').props.disabled, false);
+  assert.equal((await show(renameOnly, { ...stale, failure: null })).button('对话 · 云端 Agent').props.disabled, true);
   const known = { ...target, versions: [...target.versions, { id: 'prior', platformVersionId: 'web-v2' }] };
   assert.equal((await show(remote, known)).button('对话 · 云端 Agent').props.disabled, true);
+  assert.equal((await show(renamed, known)).button('对话 · 云端 Agent').props.disabled, true);
   const pending = { ...target, rollout: { status: 'UNKNOWN' } };
   assert.equal((await show(remote, pending)).button('对话 · 云端 Agent').props.disabled, true);
 });

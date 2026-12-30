@@ -9,6 +9,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.47](#v0047) | 2026-12-30 | Cloud session ownership, Web updates and delayed publication receipts | None |
 | [0.0.46](#v0046) | 2026-12-30 | Restore model connections and unblock managed publication | None |
 | [0.0.45](#v0045) | 2026-12-29 | Faster model settings and clearer cloud deletion feedback | None |
 | [0.0.44](#v0044) | 2026-12-29 | Update local skills and multiline descriptions in place | None |
@@ -38,6 +39,12 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.47
+
+- New managed cloud conversations from Studio appear in the current subaccount’s cloud session list. Existing sessions keep their original owner.
+- After a rename or version change on the web, Studio verifies the running Agent before starting a new conversation. Rollbacks still require verification against the earlier release.
+- Studio checks for a delayed initial version receipt before updating an Agent. Agents using a desktop Starflow connection can include local skills in managed deployments.
 
 ## v0.0.46
 

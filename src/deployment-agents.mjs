@@ -116,10 +116,11 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
       throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '当前云端凭证或环境与部署记录不同，请切回原配置后重试');
     }
     const cloud = await (await serverClientPromise).getAgent(agentId, { workbenchDetail: true, signal }, config);
-    if (!servingVersionChanged(receipt, cloud)) return project(record);
+    const external = canChatWithExternalVersion(receipt, cloud);
+    if (!external && !servingVersionChanged(receipt, cloud)) return project(record);
     const runtime = cloud.deployment.RuntimeConfig;
     const manifest = cloud.deployment.ManagedRuntimeConfig?.Manifest;
-    if (!canChatWithExternalVersion(receipt, cloud) || runtime?.Name !== receipt.runtime
+    if (!external || runtime?.Name !== receipt.runtime
       || runtime.ManifestFormat !== DSH_MANIFEST_FORMAT || typeof manifest !== 'string' || !manifest
       || sha256(manifest) !== runtime.ManifestSha256) {
       throw portableError('DEPLOYMENT_PROVENANCE_MISMATCH', '无法核验当前云端版本，请刷新智能体详情后重试');
@@ -138,12 +139,9 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     // A console-side delete leaves this binding stale; take the operator to the
     // recoverable meaning instead of a raw GetAgent 404.
     const current = currentDeployment(record);
-    // Preproduction runtime endpoints use a private CA. Keep admission and
-    // streaming for every managed runtime — DSH Native, Codex, Harness, KSXC —
-    // on the authenticated Server transport instead of a direct TLS dial the
-    // desktop cannot trust (#23618). Identity and version checks are unchanged.
-    const signedChat = conversation && Boolean(serverClientPromise) && current.plan.environment === 'pre-online'
-      && current.plan.deploymentType === 'ManagedRuntime';
+    // Admission and streaming must use the same signed caller as ListSessions.
+    // An Agent API key authenticates the deployment, not the current subaccount.
+    const signedChat = conversation && Boolean(serverClientPromise) && current.plan.deploymentType === 'ManagedRuntime';
     let remote;
     try { remote = await detail(record, { includeApiKey: !signedChat }); }
     catch (error) {

@@ -530,3 +530,14 @@ test('managed Skill bundles need only the primary model while portable export st
   assert.equal(prepared.modelCount, 1);
   await assert.rejects(f.portable.prepare(f.agentId, f.record.id), { code: 'MODEL_NOT_FOUND' });
 });
+
+test('a managed Skill bundle isolates the native model credential from Host settings', async t => {
+  const f = await fixture(t);
+  const resolve = f.models.profile;
+  f.models.profile = async id => ({ ...await resolve(id), credentialName: 'AGENTKIT_KSYUN_MODEL_API_KEY' });
+  const prepared = await f.portable.prepare(f.agentId, f.record.id, { managed: true });
+  const requirement = prepared.requirements.find(item => item.purpose === 'model');
+  assert.match(requirement.name, /^AGENTKIT_BUNDLE_MODEL_[A-F0-9]+$/);
+  const zip = Buffer.from((await f.portable.download(f.agentId, f.record.id, prepared.bundleId)).base64, 'base64');
+  assert.equal(verifyPortableBundle(zip).manifest.resources.profiles[0].credentialName, requirement.name);
+});

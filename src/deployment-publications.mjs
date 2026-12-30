@@ -5,7 +5,7 @@ import { isDeploymentTarget, requiresRestoreTarget } from './agent-workbench-sta
 import { rolloutIdForRequest } from './deployment-rollouts.mjs';
 import { importedDeclaration, inspectImportedTarget } from './deployment-adoption.mjs';
 import { deploymentIdForRequest } from './deployment-store.mjs';
-import { currentDeployment, deploymentVersionId, observedManagedDeployment, observedReceiptVersion, pendingRollout, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
+import { awaitingInitialVersion, currentDeployment, deploymentVersionId, observedManagedDeployment, observedReceiptVersion, pendingRollout, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { admitDeploymentStorage } from './deployment-storage.mjs';
 import { portableError, sha256 } from './portable-resources.mjs';
 
@@ -43,7 +43,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       resource = record.plan.resources;
       running = { versionId: platformVersionId, resources: resource, model: adoption.model, bindings: publicationBindings(adoption) };
     } else if (deploymentId !== null) {
-      const record = await owned(deploymentId), current = currentDeployment(record);
+      const record = await owned(deploymentId, { refreshInitial: true }), current = currentDeployment(record);
       if (current.plan.agentId !== agentId || current.plan.runtime !== runtime || record.state !== 'READY' || pendingRollout(record)) {
         throw portableError('PUBLICATION_TARGET_NOT_READY', '所选云端实例尚不可更新，请先核对当前部署');
       }
@@ -282,7 +282,8 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const lostCreate = !rolloutId && record?.state === 'CREATE_UNKNOWN' && !record.cloudAgentId
         && record.plan.deploymentType === 'ManagedRuntime';
       let refreshError;
-      if (index === 0 && record && !failedReceiptStates.has(record.state)
+      // A later failed attempt can leave the initial create behind it in history.
+      if ((index === 0 || (!rolloutId && awaitingInitialVersion(record))) && record && !failedReceiptStates.has(record.state)
         && (record.cloudAgentId || !isActive(row.status))
         && (record.state !== 'READY' || (!rolloutId && !record.platformVersionId))
         && !(Date.now() - Date.parse(record.lastCheckedAt || '') < 2500)) {

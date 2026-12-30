@@ -18,7 +18,7 @@ import { isKingsoftModelEndpoint, normalizeModelEndpoint } from './model-endpoin
 import { isMaskedSecret } from './secret-mask.mjs';
 import { createDeploymentAgents } from './deployment-agents.mjs';
 import { currentDeployment, pendingRollout, publicDeployment as publicRecord, verifyDeploymentRemote, verifyDeploymentIdentity,
-  probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, observedReceiptVersion, deletionState, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
+  probeDeploymentVersion, deploymentVersionId, managedDeclaration, awaitingInitialVersion, readyManagedDeployment, observedReceiptVersion, deletionState, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { createDeploymentRollouts } from './deployment-rollouts.mjs';
 import { createDeploymentVerification } from './deployment-verification.mjs';
 import { createCloudVersionRollback } from './cloud-version-rollback.mjs';
@@ -446,11 +446,17 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
           ? `持久化存储 ${plan.resources.storageGiB} GiB；按天计费，删除实例前请备份需要保留的历史`
           : '使用临时存储，实例重建会丢失对话历史'] };
   }
-  async function owned(id) {
+  async function owned(id, { refreshInitial = false } = {}) {
     const record = await store.get(id);
     if (!record) throw portableError('DEPLOYMENT_NOT_FOUND', '部署记录不存在');
     const { values } = await configuration.resolve();
     if (!credentialScopes(values).includes(record.plan.credentialScope)) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '当前云端凭证或环境与部署记录不同，请切回原配置后管理');
+    // Only previews can trigger the serialized refresh. The apply path already
+    // holds this deployment's lock and must validate the confirmed version.
+    if (refreshInitial && awaitingInitialVersion(record)) {
+      await refresh(id);
+      return owned(id);
+    }
     return record;
   }
   async function detail(record, { repair = false, includeApiKey = true, allowHistory = false } = {}) {
@@ -969,7 +975,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       storageGiB: positive(deployment?.Storage?.SizeGi) ? deployment.Storage.SizeGi : deployment?.Storage === null ? 0 : plan.resources.storageGiB,
     };
     let connection;
-    try { connection = await agents.connect(cloudAgentId); }
+    try { connection = await agents.connect(cloudAgentId, { conversation: true, signal }); }
     catch { signal?.throwIfAborted(); }
     const execution = readExecutionPolicy(connection?.executionPolicy);
     const allowedModes = connection?.allowedPermissionModes?.map(readExecutionMode).filter(Boolean) || [];

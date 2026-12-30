@@ -116,7 +116,10 @@ export async function capturePortableResources({ record, models, adapters, confi
       }
       throw error;
     }
-    const credentialName = requireEnv(refName(profile.credentialName) || `AGENTKIT_BUNDLE_MODEL_${sha256(id).slice(0, 12).toUpperCase()}`, id, 'model');
+    // Managed bundles supply local Skills. The platform owns model credentials,
+    // so a desktop provider's environment name must not become a Host setting.
+    const name = managed ? '' : refName(profile.credentialName);
+    const credentialName = requireEnv(name || `AGENTKIT_BUNDLE_MODEL_${sha256(id).slice(0, 12).toUpperCase()}`, id, 'model');
     rejectInlineSecrets(profile.parameters);
     const headers = requestHeaders(profile.headers);
     const sensitiveHeader = Object.keys(headers).find(isSensitiveRequestHeader);
