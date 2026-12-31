@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { createDeploymentConversation, createDeploymentHarnessView } from '../src/deployment-conversation.mjs';
 import { NATIVE_ENGINE_EVENT } from '../src/providers/native-engine-runtime.mjs';
 import { nativeEngineViewDefinition } from '../src/client/dsh/native-engine-view.mjs';
-import { CLOUD_PROVIDER, createDeploymentModelAdapter } from '../src/deployment-agents.mjs';
+import { CLOUD_PROVIDER, createDeploymentModelAdapter, deploymentSessionId } from '../src/deployment-agents.mjs';
 import { createDshRuntimeAdapter, bindDshAgentRoute, routeDshRuntime, setDshRuntimeAdapter, unbindDshAgentRoutes } from '../src/providers/dsh-runtime.mjs';
 import { DshPresetAdmission } from '../src/agent-preset-admission.mjs';
 import { apply as applyDshRuntimePlugin } from '../src/providers/dsh-runtime-plugin.mjs';
@@ -200,6 +200,41 @@ test('a signed deployment keeps the exact RunAgent session and invocation alongs
   assert.equal(traces[0].provenance.cloudInvocationId, requests[0].InvocationId);
   assert.notEqual(traces[0].provenance.cloudSessionId, options.sessionId);
   assert.notEqual(traces[0].provenance.cloudInvocationId, traces[0].provenance.responseId);
+});
+
+test('a signed-owned cloud session streams through the public runtime endpoint with the Agent API key', async () => {
+  const actions = [], requests = [];
+  const signedClient = {
+    async action(name, payload) {
+      actions.push([name, payload]);
+      if (name === 'GetSession') throw Object.assign(new Error('session missing'), { status: 404 });
+      if (name === 'CreateSession') return { data: {} };
+      assert.fail('unexpected signed action: ' + name);
+    },
+    streamAction() { assert.fail('signed RunAgent must not be used for streaming'); },
+  };
+  const stream = createDeploymentConversation({
+    agents: async () => ({ connect: async () => ({ agent, signedClient, endpoint: 'https://ar-cloud-test.agent.kspmas.ksyun.com', token: 'agent-api-key' }) }),
+    fetchImpl: async (url, init) => {
+      const payload = JSON.parse(init.body);
+      requests.push({ url: String(url), headers: init.headers, body: payload });
+      return response({ input: payload.ResponsesInput, model: payload.Model, stream: true, session_id: payload.SessionId, request_id: payload.InvocationId },
+        event => event.response ? { ...event, response: { ...event.response, session_id: payload.SessionId } } : event);
+    },
+  });
+  const frames = await collect(stream(options));
+  assert.equal(frames.some(frame => frame.type === 'text-delta'), true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'https://ar-cloud-test.agent.kspmas.ksyun.com/agentengine/api/v1/RunAgent');
+  assert.equal(requests[0].headers.Authorization, 'Bearer agent-api-key');
+  assert.equal(requests[0].body.ApiFormat, 'responses');
+  assert.equal(requests[0].body.Stream, true);
+  assert.equal(requests[0].body.Model, 'frozen-model');
+  assert.equal(requests[0].body.ResponsesInput, '你好');
+  assert.equal(requests[0].body.SessionId, deploymentSessionId(options.sessionId));
+  assert.deepEqual(actions.map(([name]) => name), ['GetSession', 'CreateSession']);
+  assert.equal(actions[1][1].AgentId, agent.metadata.id);
+  assert.equal(actions[1][1].SessionId, deploymentSessionId(options.sessionId));
 });
 
 test('cloud model switching verifies the requested model and records sanitized resource evidence', async () => {
