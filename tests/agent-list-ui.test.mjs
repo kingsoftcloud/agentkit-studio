@@ -154,7 +154,9 @@ test('the Agent directory opens the representative row and keeps its identity te
   assert.equal(ui.nodes().filter(node => node.props['data-studio-agent-card']).length, 2);
   assert.equal(ui.nodes().some(node => node.type === 'img' && node.props.src === local.avatarUrl), false);
   assert.ok(ui.nodes().some(node => node.type === 'time' && node.props.dateTime === '2026-11-30T11:00:00.000Z'));
-  assert.ok(ui.nodes().some(node => node.children.includes('无未发布变更')));
+  const localRow = walk(ui.nodes().find(node => node.props['data-studio-agent-row'] === local.metadata.id));
+  const localCurrent = localRow.find(node => node.children.includes('已发布') && node.children.some(child => child?.children?.includes('本地')));
+  assert.equal(localCurrent?.props['data-tone'], 'ok');
   assert.equal(ui.nodes().filter(node => node.props['data-studio-agent-cloud-status'] && node.children.includes('已发布')).length, 2);
   const localButton = ui.nodes().find(node => node.props['data-studio-agent-card'] === local.metadata.id);
   let stopped = false;
@@ -308,7 +310,7 @@ test('an unconfirmed cloud catalog keeps a matching local READY publication curr
   await ui.settle();
   const row = ui.nodes().find(node => node.props['data-studio-agent-row'] === local.metadata.id);
   assert.match(JSON.stringify(row), /状态未知/);
-  assert.match(JSON.stringify(row), /无未发布变更/);
+  assert.match(JSON.stringify(row), /已发布/);
 });
 
 test('row actions operate on the selected draft and never invoke a mutation on an unrelated cloud row', async () => {

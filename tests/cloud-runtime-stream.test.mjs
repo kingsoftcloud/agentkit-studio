@@ -442,3 +442,40 @@ test('managed cloud stream enforces explicit ownership even without a trace obse
     }
   } finally { release(); }
 });
+
+test('cloudFrames emits a text delta before a delayed response.completed arrives', async () => {
+  let releaseCompletion;
+  const gate = new Promise(resolve => { releaseCompletion = resolve; });
+  let notifyFirstText;
+  const firstText = new Promise(resolve => { notifyFirstText = resolve; });
+  const encoder = new TextEncoder();
+  const body = new ReadableStream({
+    async start(controller) {
+      controller.enqueue(encoder.encode('data: ' + JSON.stringify({ type: 'response.output_text.delta', item_id: 'msg-1', output_index: 0, content_index: 0, delta: '第一段' }) + '\n\n'));
+      await gate;
+      controller.enqueue(encoder.encode('data: ' + JSON.stringify({ type: 'response.completed' }) + '\n\n'));
+      controller.close();
+    },
+  });
+  const frames = [];
+  const consuming = (async () => {
+    for await (const frame of cloudFrames(body)) {
+      frames.push(frame);
+      if (frame.type === 'text-delta' && frame.text === '第一段') notifyFirstText(frame.text);
+    }
+  })();
+  let timer;
+  try {
+    const first = await Promise.race([
+      firstText,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('text-delta waited for response.completed')), 1000); }),
+    ]);
+    assert.equal(first, '第一段');
+    assert.equal(frames.some(frame => frame.type === 'finish'), false);
+  } finally {
+    clearTimeout(timer);
+    releaseCompletion();
+    await consuming;
+  }
+  assert.equal(frames.filter(frame => frame.type === 'text-delta').map(frame => frame.text).join(''), '第一段');
+});

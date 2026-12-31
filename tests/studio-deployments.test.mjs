@@ -1012,7 +1012,7 @@ for (const deploymentType of ['ManagedRuntime', 'Container']) test(`${deployment
   assert.equal((await f.service.refresh(created.id)).state, 'READY');
 });
 
-for (const [environment, signed] of [['online', true], ['pre-online', true], ['pre-online', false]]) test(`Studio checks ${environment} managed identity over ${signed ? 'signed RunAgent' : 'direct Responses'}`, async t => {
+for (const [environment, signed] of [['online', true], ['pre-online', true], ['pre-online', false]]) test(`Studio checks ${environment} managed identity over ${!signed ? 'direct Responses' : environment === 'pre-online' ? 'signed RunAgent' : 'signed admission and API key stream'}`, async t => {
   const f = await fixture(t, { environment, runtime: 'dsh-native', deploymentType: 'ManagedRuntime' });
   await f.service.create(f.request);
   await f.settled();
@@ -1026,11 +1026,21 @@ for (const [environment, signed] of [['online', true], ['pre-online', true], ['p
   const requests = [], traces = [];
   let responseIdentity = identity;
   const fetchImpl = async (url, init) => {
-    assert.equal(signed, false, 'signed conversations must not contact a private runtime URL');
     const { pathname } = new URL(url);
     requests.push(pathname);
     assert.equal(init.headers.Authorization, `Bearer ${f.remote.QuickAccess.ApiKey}`);
     assert.equal(init.redirect, 'error');
+    if (pathname === '/agentengine/api/v1/RunAgent') {
+      assert.equal(signed && environment !== 'pre-online', true);
+      const body = JSON.parse(init.body);
+      assert.equal(body.ApiFormat, 'responses');
+      assert.equal(body.Model, 'bound-model');
+      assert.equal(body.Stream, true);
+      assert.equal(init.headers['x-agentkit-permission-mode'], 'workspace-write');
+      return reply({ input: body.ResponsesInput, session_id: body.SessionId, request_id: body.InvocationId,
+        model: body.Model, stream: body.Stream });
+    }
+    assert.equal(signed, false, 'signed conversations must not contact a private runtime URL');
     if (pathname === '/v1/agentkit/runtime') return Response.json({ error: { code: 'RUNTIME_UNAUTHORIZED' } }, { status: 401 });
     if (pathname === '/agentengine/api/v1/GetAgentUiBootstrap') {
       assert.deepEqual(JSON.parse(init.body), { AgentId: agentId });
@@ -1056,6 +1066,11 @@ for (const [environment, signed] of [['online', true], ['pre-online', true], ['p
   const signedClient = {
     async action(name, payload) {
       if (name === 'CancelRun') return;
+      if (name === 'GetSession') {
+        assert.deepEqual(payload, { SessionId: deploymentSessionId('studio-session') });
+        requests.push(name);
+        return { data: { Session: { SessionId: payload.SessionId } } };
+      }
       assert.equal(name, 'GetAgentUiBootstrap');
       assert.deepEqual(payload, { AgentId: agentId });
       requests.push(name);
@@ -1086,10 +1101,12 @@ for (const [environment, signed] of [['online', true], ['pre-online', true], ['p
   };
   await run();
   assert.equal(deltas.join(''), 'OK');
-  assert.deepEqual(requests, signed ? ['GetAgentUiBootstrap', 'RunAgent'] : ['/agentengine/api/v1/GetAgentUiBootstrap', '/v1/responses']);
+  assert.deepEqual(requests, !signed ? ['/agentengine/api/v1/GetAgentUiBootstrap', '/v1/responses']
+    : environment === 'pre-online' ? ['GetAgentUiBootstrap', 'RunAgent']
+    : ['GetAgentUiBootstrap', 'GetSession', '/agentengine/api/v1/RunAgent']);
   assert.equal(traces[0].provenance.runtimeVersionId, versionId);
   if (signed) {
-    assert.equal(f.control.keyReads, undefined);
+    assert.equal(f.control.keyReads, environment === 'pre-online' ? undefined : 1);
     assert.equal(traces[0].provenance.cloudSessionId, deploymentSessionId('studio-session'));
   }
   for (const mismatched of [{ versionId: 'other-version' }, { manifestSha256: 'f'.repeat(64) }, { agentId: 'ar-other' }]) {
@@ -1099,7 +1116,7 @@ for (const [environment, signed] of [['online', true], ['pre-online', true], ['p
   if (signed) {
     signedClient.action = async () => { throw Object.assign(new Error('Denied'), { code: 'ACCESS_DENIED' }); };
     await assert.rejects(run, { code: 'ACCESS_DENIED' });
-    assert.equal(f.control.keyReads, undefined);
+    if (environment === 'pre-online') assert.equal(f.control.keyReads, undefined);
   }
   assert.deepEqual(deltas, ['OK']);
   const previousRequests = requests.length;

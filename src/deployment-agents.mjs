@@ -144,11 +144,13 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     // A console-side delete leaves this binding stale; take the operator to the
     // recoverable meaning instead of a raw GetAgent 404.
     const current = currentDeployment(record);
-    // Admission and streaming must use the same signed caller as ListSessions.
-    // An Agent API key authenticates the deployment, not the current subaccount.
+    // Signed admission owns the cloud session for the current subaccount, but
+    // the signed RunAgent Action buffers its SSE response. Keep the signed
+    // caller for ownership and also use the public runtime stream when possible.
     const signedChat = conversation && Boolean(serverClientPromise) && current.plan.deploymentType === 'ManagedRuntime';
+    const publicRuntime = !signedChat || current.plan.environment !== 'pre-online';
     let remote;
-    try { remote = await detail(record, { includeApiKey: !signedChat }); }
+    try { remote = await detail(record, { includeApiKey: publicRuntime }); }
     catch (error) {
       if (!cloudAgentGone(error)) throw error;
       await store.update(record.id, { state: 'DELETED', failure: null, lastCheckedAt: new Date().toISOString() });
@@ -157,15 +159,19 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     const token = remote.QuickAccess?.ApiKey;
     verifyDeploymentStorage(remote, current);
     if (!['RUNNING', 'UPDATING'].includes(remote.Basic?.Status) || !(remote.Basic?.ReadyReplicas > 0)) throw portableError('DEPLOYMENT_NOT_READY', '云端实例当前不可用，请在智能体详情的「云端 Agent」下查看状态');
-    const endpoint = signedChat ? null : endpointFor(remote, record);
-    if (!signedChat && (!endpoint || typeof token !== 'string' || token.length < 24 || token.includes('*'))) throw portableError('DEPLOYMENT_NOT_READY', '云端访问配置尚未就绪');
+    let endpoint = null;
+    if (publicRuntime) {
+      try { endpoint = endpointFor(remote, record); } catch (error) { if (!signedChat) throw error; }
+    }
+    const runtimeReady = Boolean(endpoint && typeof token === 'string' && token.length >= 24 && !token.includes('*'));
+    if (!signedChat && !runtimeReady) throw portableError('DEPLOYMENT_NOT_READY', '云端访问配置尚未就绪');
     const unverified = () => portableError('DEPLOYMENT_NOT_READY', '运行入口尚未确认当前冻结版本，请刷新部署状态后重试');
     if (current.plan.deploymentType === 'ManagedRuntime') {
       const signedClient = signedChat ? await serverClientPromise : null;
       if (signedChat && !signedClient) throw unverified();
       const identity = await inspectManagedDeployment({ remote, record: current, endpoint, token, fetchImpl, signedClient, signal, onVerified });
       if (!identity) throw unverified();
-      return { agent, ...(signedChat ? { signedClient } : { endpoint, token }), ...identity };
+      return { agent, ...(publicRuntime && runtimeReady ? { endpoint, token } : {}), ...(signedChat ? { signedClient } : {}), ...identity };
     }
     const identityRequired = record.activeVersion || current.plan.image.runtimeIdentity === true;
     const identity = identityRequired ? await inspectDeploymentVersion({ fetchImpl, endpoint, token,

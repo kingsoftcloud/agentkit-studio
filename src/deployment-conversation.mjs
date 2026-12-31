@@ -1,4 +1,5 @@
 /** Native DSH presentation; frozen cloud runtime owns prompts, resources and tools. */
+import { randomUUID } from 'node:crypto';
 import { CLOUD_PROVIDER, deploymentSessionId } from './deployment-agents.mjs';
 import { clampExecutionMode } from './execution-policy.mjs';
 import { sha256, portableError } from './portable-resources.mjs';
@@ -10,6 +11,7 @@ import { ENGINE_VIEW_CONTRACT, NATIVE_ENGINE_EVENT } from './providers/native-en
 import { fetchEngineServiceView } from './providers/engine-service-client.mjs';
 import { cloudStreamGuard, traceIdentifier } from './cloud-chat-contract.mjs';
 import { cloudDisconnectError } from './host/services/cloud-observability.mjs';
+import { STUDIO_SOURCE_HEADERS } from './cloud-headers.mjs';
 
 export function createDeploymentHarnessView({ agents, fetchImpl }) {
   return async (agentId, sha256) => {
@@ -18,6 +20,14 @@ export function createDeploymentHarnessView({ agents, fetchImpl }) {
     if (!capabilities?.includes('harness-task-view')) return null;
     return fetchEngineServiceView(endpoint, token, sha256, fetchImpl, HOSTED_HARNESS_VIEW_PATH);
   };
+}
+
+async function ensureSignedCloudSession(signedClient, agentId, sessionId, signal) {
+  try { await signedClient.action('GetSession', { SessionId: sessionId }, { signal }); }
+  catch (error) {
+    if (error?.status !== 404) throw error;
+    await signedClient.action('CreateSession', { AgentId: agentId, SessionId: sessionId, Tags: { source: 'agentkit-studio' } }, { signal });
+  }
 }
 
 export function createDeploymentConversation({ agents, fetchImpl = fetch, observability, permissionModeFor }) {
@@ -53,6 +63,10 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream',
       ...(permissionMode ? { 'x-agentkit-permission-mode': permissionMode } : {}) };
     const ownView = capabilities?.includes('harness-task-view') === true;
+    // The signed RunAgent Action is ownership-safe, but its response is held
+    // until the run ends. Once a signed session exists, read the same RunAgent
+    // stream through the public runtime endpoint with the deployment API key.
+    const runtimeStream = Boolean(signedClient && endpoint && token && agent.deployment.environment !== 'pre-online');
     let responseId, verified = false, response, complete = false, exchange, dispatched = false, detached = false;
     const mismatch = () => portableError('DEPLOYMENT_RESPONSE_MISMATCH', '云端响应与当前 Agent 冻结版本不匹配');
     const verify = signedClient && cloudStreamGuard({ agentId: managedIdentity?.agentId || agent.deployment.agentId, sessionId: request.session_id,
@@ -65,12 +79,12 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
     const recordEvent = (event_type, payload) => events.push({ event_type, at: new Date().toISOString(), session_id: options.sessionId, run_id: responseId, payload });
     const toolRecorder = createResponsesToolRecorder(options.session, recordEvent, { render: !ownView });
     const onEvent = event => {
+      const type = event.type || event.event;
       // The legacy frozen runtime mirrors its native conversation handle
       // outside the signed response, which carries the public session label.
       const mirrored = !managedIdentity && event.session_id === event.response?.conversation?.id
         && event.response?.session_id === request.session_id;
       verify?.(mirrored ? { ...event, session_id: request.session_id } : event);
-      const type = event.type || event.event;
       if (['response.created', 'response.in_progress', 'response.completed'].includes(type)) {
         const current = event.response || event, identity = current.metadata?.agentkit;
         const identityMatches = managedIdentity
@@ -126,15 +140,24 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
         invocationId: request.request_id, bootstrap });
       options.signal?.throwIfAborted();
       dispatched = true;
-      response = signedClient
-        ? await signedClient.streamAction('RunAgent', {
-          AgentId: options.agentId, SessionId: request.session_id, InvocationId: request.request_id,
-          ApiFormat: 'responses', Stream: true, Model: selected, ResponsesInput: request.input,
-          ...(permissionMode || exchange?.approvalMode ? { Metadata: { agentengine: {
-            ...(permissionMode ? { permission_mode: permissionMode } : {}),
-            ...(exchange?.approvalMode ? { tool_approval_mode: exchange.approvalMode } : {}),
-          } } } : {}),
-        }, { signal: options.signal })
+      if (runtimeStream) await ensureSignedCloudSession(signedClient, options.agentId, request.session_id, options.signal);
+      const runPayload = {
+        AgentId: options.agentId, SessionId: request.session_id, InvocationId: request.request_id,
+        ApiFormat: 'responses', Stream: true, Model: selected, ResponsesInput: request.input,
+        ...(permissionMode || exchange?.approvalMode ? { Metadata: { agentengine: {
+          ...(permissionMode ? { permission_mode: permissionMode } : {}),
+          ...(exchange?.approvalMode ? { tool_approval_mode: exchange.approvalMode } : {}),
+        } } } : {}),
+      };
+      response = runtimeStream
+        ? await fetchImpl(`${endpoint}/agentengine/api/v1/RunAgent`, {
+          method: 'POST',
+          headers: { ...headers, ...STUDIO_SOURCE_HEADERS, 'X-Ksc-Request-Id': randomUUID(), 'X-Ksc-Region': agent.deployment.region || 'cn-beijing-6' },
+          body: JSON.stringify(runPayload),
+          redirect: 'error', signal: options.signal,
+        })
+        : signedClient
+        ? await signedClient.streamAction('RunAgent', runPayload, { signal: options.signal })
         : await fetchImpl(`${endpoint}/v1/responses`, { method: 'POST', headers, body: JSON.stringify(request), redirect: 'error', signal: options.signal });
       studioTurn?.request({ requestId: traceIdentifier(response.headers.get('x-request-id')) });
       if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) {
